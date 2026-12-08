@@ -149,6 +149,15 @@ ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/cred
 - **Folders:** a folder is a project. Create, delete, or clone one (copying another folder's grants), and tick secrets in a grant matrix. A secret is stored once however many folders use it.
 - **Tokens:** mint a box token for a folder, box name and TTL. The result page shows the token once, with a ready-to-copy env block (`GW_PROJECT`, `GW_TOKEN`, `GW_PROXY_NODES`, `GW_REVERSE_NODES`, placeholders). The token is not stored.
 
+<p>
+<img src="docs/screenshots/secrets.png" alt="Secrets list and the add or rotate form, value shown while typing" width="49%">
+<img src="docs/screenshots/folders.png" alt="Folder grant matrix with clone" width="49%">
+<img src="docs/screenshots/mint.png" alt="One-time token page with its env block" width="49%">
+<img src="docs/screenshots/dashboard.png" alt="Dashboard: stats, nodes, kill switches, tokens and metadata-only events" width="49%">
+</p>
+
+Screenshots come from a disposable deployment with synthetic secrets; the token on the mint page is redacted.
+
 Access uses the same gate as the dashboard: loopback plus a `Tailscale-User-Login` in `--logins`, or the `--admin-token` bearer. Browser POSTs also need a per-user CSRF token and a same-origin `Sec-Fetch-Site` or `Origin`. `gwcp` refuses to start if the key doesn't match `--admin-pub`. Without `--admin-key`, every `/admin` route returns 404 and `gwcp` behaves exactly as in offline-key mode.
 
 Node enrollment stays in `gwctl` (`gwctl node add`), so node keys never come from a browser. `gwctl` keeps working alongside the web admin; both sign with the same admin key, and gwctl accepts bundles the web admin signed since its last run.
