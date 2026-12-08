@@ -48,7 +48,7 @@
 {{end}}
 
 {{define "token-rows"}}{{$csrf := index . 0}}{{$rows := index . 1}}{{$folder := index . 2}}{{$from := index . 3}}
-<div class="table-wrap" tabindex="0" role="region" aria-label="Box tokens"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Box tokens"><table class="token-table">
   <thead><tr><th scope="col">Box / token ID</th><th scope="col">Expires in</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
   <tbody>{{range $rows}}<tr>
     <td><strong>{{if not $folder}}{{.Rec.Project}} / {{end}}{{.Rec.Box}}</strong><br><code class="muted">{{.Rec.ID}}</code></td>

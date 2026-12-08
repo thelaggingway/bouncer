@@ -1,9 +1,9 @@
 {{define "tokens"}}{{template "head" .}}{{$d := .Data}}
 <div class="intro"><div><p class="eyebrow">04 / Workspace</p><h1>Tokens</h1><p>Active scoped box tokens across all folders. Extend TTL or revoke in place without changing the token on the box.</p></div>{{if .WebAdmin}}<a class="button primary" href="/admin/folders">Mint token <span aria-hidden="true">↗</span></a>{{end}}</div>
-<div class="metrics">
+<div class="metrics token-metrics">
   <article class="metric"><span>Active</span><strong>{{$d.Live}}</strong><small>Unexpired, not blocked</small></article>
-  <article class="metric"><span>Revoked</span><strong>{{$d.Revoked}}</strong><small>Manually switched off</small></article>
-  <article class="metric"><span>Blocked by scope</span><strong>{{$d.Blocked}}</strong><small>Folder or box killed</small></article>
+  <article class="metric"><span>Revoked</span><strong{{if $d.Revoked}} class="danger-text"{{end}}>{{$d.Revoked}}</strong><small>Manually switched off</small></article>
+  <article class="metric"><span>Blocked by scope</span><strong{{if $d.Blocked}} class="warn-text"{{end}}>{{$d.Blocked}}</strong><small>Folder or box killed</small></article>
 </div>
 <section class="panel"><div class="panel-head"><div><h2>Active box tokens</h2><p>All unexpired tokens across all folders. Only token IDs are stored; raw tokens are shown once at mint time.</p></div></div>
   {{template "token-rows" (args .CSRF $d.Tokens "" "tokens")}}
