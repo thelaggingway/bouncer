@@ -41,7 +41,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px so
 code{font:12.5px ui-monospace,monospace}.mut{color:var(--mut)}.ok{color:var(--acc)}.bad{color:var(--bad)}.warn{color:var(--warn)}
 button{font:inherit;padding:3px 10px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--bad);cursor:pointer}button.r{color:var(--acc)}
 form{display:inline}.flash{padding:8px 12px;border:1px solid var(--acc);border-radius:8px;background:var(--card)}
-</style></head><body><header><b>Credential gateway</b> <span class=mut>· signed in as {{.Who}} · bundle v{{.Version}}</span></header><main>
+</style></head><body><header><b>Credential gateway</b>{{if .WebAdmin}} <a href="/admin">Admin: secrets, folders, tokens</a>{{end}} <span class=mut>· signed in as {{.Who}} · bundle v{{.Version}}</span></header><main>
 {{with .Flash}}<div class=flash>{{.}}</div>{{end}}
 <div class=grid>
  <div class="card stat"><b>{{.Calls}}</b><span>Calls, last 24 h</span></div>
@@ -164,7 +164,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'")
 	err := page.Execute(w, map[string]any{
-		"Who": who(r), "Version": version, "Flash": r.URL.Query().Get("msg"),
+		"Who": who(r), "Version": version, "WebAdmin": s.WebAdmin(), "Flash": r.URL.Query().Get("msg"),
 		"Calls": calls, "Alarms": alarms, "Nodes": nodes, "HealthyNodes": healthy, "LiveTokens": live,
 		"Projects": wrap("project", byProject, rev.Projects), "Boxes": wrap("box", byBox, rev.Boxes),
 		"Secrets": wrap("secret", bySecret, rev.Secrets), "Hosts": byHost, "Tokens": tokens,

@@ -25,6 +25,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/thelaggingway/credgw/internal/bundle"
 	"github.com/thelaggingway/credgw/internal/ca"
 	"github.com/thelaggingway/credgw/internal/gw"
 )
@@ -72,7 +73,7 @@ Secrets (the value is read from a hidden prompt, or one line of stdin; never pri
   secret list
 
 Projects:
-  project add NAME | project rm NAME
+  project add NAME [--clone OTHER] | project rm NAME
   grant PROJECT NAME...  |  ungrant PROJECT NAME...
 
 Box tokens and kill switches (control plane):
@@ -157,32 +158,22 @@ func (a *App) Run(args []string) error {
 	case "secret set", "secret rotate":
 		return a.secretSet(rest, cmd == "secret rotate")
 	case "secret rm":
-		return a.edit(func(b *gw.Bundle) error {
-			if len(rest) != 1 || b.Secret(rest[0]) == nil {
-				return fmt.Errorf("secret rm: unknown secret")
-			}
-			b.Secrets = slices.DeleteFunc(b.Secrets, func(s gw.Secret) bool { return s.Name == rest[0] })
-			for i := range b.Projects {
-				b.Projects[i].Secrets = slices.DeleteFunc(b.Projects[i].Secrets, func(n string) bool { return n == rest[0] })
-			}
-			return nil
-		})
+		if len(rest) != 1 {
+			return errors.New("secret rm NAME")
+		}
+		return a.edit(func(b *gw.Bundle) error { return bundle.DeleteSecret(b, rest[0]) })
 	case "project add":
-		return a.edit(func(b *gw.Bundle) error {
-			if len(rest) != 1 || !gw.SlugRE.MatchString(rest[0]) || b.Project(rest[0]) != nil {
-				return fmt.Errorf("project add: need one new name (lowercase letters, digits, . _ -)")
-			}
-			b.Projects = append(b.Projects, gw.Project{Name: rest[0], Secrets: []string{}})
-			return nil
-		})
+		var from string
+		_, pos, err := flags("project add", rest, func(fs *flag.FlagSet) { fs.StringVar(&from, "clone", "", "") })
+		if err != nil || len(pos) != 1 {
+			return errors.New("project add NAME [--clone OTHER]")
+		}
+		return a.edit(func(b *gw.Bundle) error { return bundle.AddProject(b, pos[0], from) })
 	case "project rm":
-		return a.edit(func(b *gw.Bundle) error {
-			if len(rest) != 1 || b.Project(rest[0]) == nil {
-				return fmt.Errorf("project rm: unknown project")
-			}
-			b.Projects = slices.DeleteFunc(b.Projects, func(p gw.Project) bool { return p.Name == rest[0] })
-			return nil
-		})
+		if len(rest) != 1 {
+			return errors.New("project rm NAME")
+		}
+		return a.edit(func(b *gw.Bundle) error { return bundle.DeleteProject(b, rest[0]) })
 	case "grant", "ungrant":
 		return a.grant(cmd == "grant", rest)
 	case "token mint":
@@ -516,15 +507,8 @@ func (a *App) nodeAdd(args []string) error {
 	return nil
 }
 
-// Known holds default policies for common, publicly documented APIs, so
-// `gwctl secret set GH_TOKEN` needs no flags. Anything else needs --hosts.
-var Known = map[string]gw.Secret{
-	"GH_TOKEN":          {Hosts: []string{"api.github.com", "github.com", "uploads.github.com"}, BaseURL: "https://github.com"},
-	"HF_TOKEN":          {Hosts: []string{"huggingface.co"}, BaseURL: "https://huggingface.co"},
-	"ANTHROPIC_API_KEY": {Hosts: []string{"api.anthropic.com"}, BaseURL: "https://api.anthropic.com"},
-	"OPENAI_API_KEY":    {Hosts: []string{"api.openai.com"}, BaseURL: "https://api.openai.com"},
-	"STRIPE_API_KEY":    {Hosts: []string{"api.stripe.com"}, Prefix: "sk_live_"},
-}
+// Known is kept for callers of the old name.
+var Known = bundle.Known
 
 func (a *App) secretSet(args []string, rotate bool) error {
 	var hosts, prefix, baseURL, methods string
@@ -550,54 +534,37 @@ func (a *App) secretSet(args []string, rotate bool) error {
 	if len(b.Nodes) == 0 {
 		return errors.New("no nodes enrolled: `gwctl node add` first, so the value can be sealed")
 	}
-	sec := gw.Secret{Name: name}
-	if old := b.Secret(name); old != nil {
-		sec = *old
-	} else if rotate {
+	if rotate && b.Secret(name) == nil {
 		return fmt.Errorf("secret rotate: %s does not exist", name)
-	} else if k, ok := Known[name]; ok {
-		sec.Hosts, sec.Prefix, sec.BaseURL = k.Hosts, k.Prefix, k.BaseURL
 	}
-	if !rotate {
-		set := map[string]bool{}
-		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-		if set["hosts"] {
-			sec.Hosts = split(hosts)
+	var pol bundle.Policy
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "hosts":
+			pol.Hosts = split(hosts)
+		case "prefix":
+			pol.Prefix = &prefix
+		case "base-url":
+			pol.BaseURL = &baseURL
+		case "methods":
+			pol.Methods = split(strings.ToUpper(methods))
+		case "canary":
+			pol.Canary = &canary
 		}
-		if set["prefix"] {
-			sec.Prefix = prefix
-		}
-		if set["base-url"] {
-			sec.BaseURL = baseURL
-		}
-		if set["methods"] {
-			sec.Methods = split(strings.ToUpper(methods))
-		}
-		if set["canary"] {
-			sec.Canary = canary
-		}
-	}
-	if len(sec.Hosts) == 0 {
+	})
+	// Check the policy before asking for the value, so a typo costs no paste.
+	if sec := b.Secret(name); sec == nil && pol.Hosts == nil && len(bundle.Known[name].Hosts) == 0 {
 		return fmt.Errorf("%s: --hosts is required (where may the real value be sent?)", name)
 	}
 	value, err := a.readValue(name)
 	if err != nil {
 		return err
 	}
-	sec.Sealed = map[string][]byte{}
-	for _, n := range b.Nodes {
-		var pub [32]byte
-		copy(pub[:], n.PublicKey)
-		if sec.Sealed[n.ID], err = gw.Seal([]byte(value), &pub); err != nil {
-			return err
-		}
-	}
+	sec, err := bundle.SetSecret(b, name, value, pol, rotate, a.Now())
 	value = ""
-	sec.Version++
-	sec.Updated = a.Now().UTC()
-	b.Secrets = slices.DeleteFunc(b.Secrets, func(s gw.Secret) bool { return s.Name == name })
-	b.Secrets = append(b.Secrets, sec)
-	slices.SortFunc(b.Secrets, func(x, y gw.Secret) int { return strings.Compare(x.Name, y.Name) })
+	if err != nil {
+		return err
+	}
 	if err := a.save(b); err != nil {
 		return err
 	}
@@ -623,13 +590,8 @@ func (a *App) readValue(name string) (string, error) {
 		return "", fmt.Errorf("reading the value: %w", err)
 	}
 	v = strings.TrimSpace(v)
-	switch {
-	case len(v) < 8:
-		return "", errors.New("that value is too short to be a key; nothing saved")
-	case strings.IndexFunc(v, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }) >= 0:
-		return "", errors.New("the value contains spaces or hidden characters; nothing saved")
-	case gw.MarkerRE.MatchString(v) || strings.HasPrefix(v, gw.TokenPrefix):
-		return "", errors.New("that is a placeholder or box token, not the real key; nothing saved")
+	if err := bundle.CheckValue(v); err != nil {
+		return "", fmt.Errorf("%w; nothing saved", err)
 	}
 	fmt.Fprintf(a.Stderr, "Got …%s, %d characters.\n", v[len(v)-4:], len(v))
 	return v, nil
@@ -639,23 +601,7 @@ func (a *App) grant(on bool, args []string) error {
 	if len(args) < 2 {
 		return errors.New("grant|ungrant PROJECT NAME...")
 	}
-	return a.edit(func(b *gw.Bundle) error {
-		p := b.Project(args[0])
-		if p == nil {
-			return fmt.Errorf("unknown project %q", args[0])
-		}
-		for _, name := range args[1:] {
-			if on && b.Secret(name) == nil {
-				return fmt.Errorf("unknown secret %q", name)
-			}
-			p.Secrets = slices.DeleteFunc(p.Secrets, func(n string) bool { return n == name })
-			if on {
-				p.Secrets = append(p.Secrets, name)
-			}
-		}
-		slices.Sort(p.Secrets)
-		return nil
-	})
+	return a.edit(func(b *gw.Bundle) error { return bundle.Grant(b, args[0], on, args[1:]...) })
 }
 
 func (a *App) status() error {
@@ -753,30 +699,12 @@ func (a *App) printEnv(project, token string) error {
 	if err := json.Unmarshal(signed.Payload, &b); err != nil {
 		return err
 	}
-	p := b.Project(project)
-	if p == nil {
-		return fmt.Errorf("unknown project %q", project)
+	env, err := bundle.EnvBlock(&b, project, token)
+	if err != nil {
+		return err
 	}
-	var proxies, reverses []string
-	for _, n := range b.Nodes {
-		if n.ProxyURL != "" {
-			proxies = append(proxies, n.ProxyURL)
-		}
-		if n.ReverseURL != "" {
-			reverses = append(reverses, n.ReverseURL)
-		}
-	}
-	w := a.Stdout
-	fmt.Fprintf(w, "# credgw box env for project %s. Placeholders only; the gateway swaps in real values.\n", project)
-	fmt.Fprintf(w, "GW_PROJECT=%s\nGW_TOKEN=%s\n", project, token)
-	fmt.Fprintf(w, "GW_PROXY_NODES=%q\nGW_REVERSE_NODES=%q\n", strings.Join(proxies, " "), strings.Join(reverses, " "))
-	fmt.Fprintln(w, "GW_CA_FILE=/etc/credgw/gateway-ca.pem")
-	for _, name := range p.Secrets {
-		if s := b.Secret(name); s != nil && !s.Canary {
-			fmt.Fprintf(w, "%s=%s\n", name, s.Placeholder())
-		}
-	}
-	return nil
+	_, err = io.WriteString(a.Stdout, env)
+	return err
 }
 
 func (a *App) revoke(kind, value string, on bool) error {

@@ -13,6 +13,9 @@ After=network-online.target tailscaled.service
 EnvironmentFile=/etc/credgw/gwcp.env
 LoadCredential=control.key:/etc/credgw/creds/control.key
 LoadCredential=admin-token:/etc/credgw/creds/admin-token
+# Opt-in web admin (see README "Web admin mode"): gives this host the root signing key.
+# Uncomment the next line and append  --admin-key ${CREDENTIALS_DIRECTORY}/admin.key  to ExecStart.
+#LoadCredential=admin.key:/etc/credgw/creds/admin.key
 ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/credgw-cp
 Restart=always
 RestartSec=2

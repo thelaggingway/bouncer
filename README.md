@@ -36,7 +36,7 @@ If a sandbox, or the provider hosting it, is breached, the attacker gets placeho
   - `canary`: a decoy secret was touched, which is blocked.
   - `stray`: a placeholder went somewhere it isn't allowed. It's harmless, but logged.
   - Method allowlists per secret.
-- **Split trust.** The admin key that defines secrets and grants stays offline. The control plane stores only ciphertext and can mint tokens only within limits the admin set. Nodes refuse unsigned or older bundles.
+- **Split trust.** The admin key that defines secrets and grants stays offline. The control plane stores only ciphertext and can mint tokens only within limits the admin set. Nodes refuse unsigned or older bundles. An opt-in [web admin mode](#web-admin-mode-opt-in---admin-key) trades some of this separation for managing secrets, folders and tokens from a browser.
 - **Instant revocation.** Revoke a token, box, project or secret. It long-polls to every node, which also cuts that box's open connections. In tests it takes about 10 ms.
 - **Keeps serving during outages.** Nodes enforce the last verified state from an encrypted local cache while the control plane is down.
 - **Metadata-only audit.** Events record host, method, path without query, status, latency and secret names. They never record values, tokens, bodies or query strings. Prometheus `/metrics` included.
@@ -98,7 +98,7 @@ bin/gwctl revoke box project-a/demo-box       # the next request gets 407
 
 | Key | Lives | Can |
 |---|---|---|
-| Admin Ed25519 (`gwctl admin keygen`) | offline, on the admin's machine | sign bundles: secrets, hosts, grants, nodes, control keys |
+| Admin Ed25519 (`gwctl admin keygen`) | offline, on the admin's machine (or on gwcp in opt-in [web admin mode](#web-admin-mode-opt-in---admin-key)) | sign bundles: secrets, hosts, grants, nodes, control keys |
 | Node X25519 (`gwd keygen`) | each node, as a systemd credential | unseal secret values sealed to that node |
 | Control Ed25519 (`gwcp keygen`) | control plane | mint box tokens for the projects and max TTL the bundle allows; sign revocations, which only remove access |
 | Name-constrained CA | each node, as a systemd credential | issue certificates for the secret hosts only |
@@ -107,7 +107,7 @@ bin/gwctl revoke box project-a/demo-box       # the next request gets 407
 |---|---|---|
 | A sandbox | its token, so the ACL'd hosts until revoked, plus placeholders. Never a real value: echoes are scrubbed, and a real value sent by a box is blocked | per-project grants, method allowlists, short TTLs, revocation, least-privilege upstream keys |
 | The sandbox provider | every box token and env var. No real keys | revoke the provider's projects; nothing to rotate upstream |
-| The control plane | audit metadata, a DoS, tokens within the control key's limits | it cannot read secrets, add hosts or grants, or roll nodes back (signed, versioned bundles; `gwctl` pins node keys and the last version it signed) |
+| The control plane | audit metadata, a DoS, tokens within the control key's limits | it cannot read secrets, add hosts or grants, or roll nodes back (signed, versioned bundles; `gwctl` pins node keys and the last version it signed). In web admin mode this row no longer holds: see below |
 | The CA key | certificates for secret hosts only, and it still needs a network position on a box | name constraints; one CA per deployment; trust it only inside sandboxes |
 | A data-plane node | the secrets in its memory and its traffic. This is the trusted component | dedicated minimal host, hardened systemd unit (`DynamicUser`, `LoadCredential`, no swap or core dumps), `kernel.yama.ptrace_scope=2`, canary secrets |
 
@@ -124,12 +124,36 @@ internal/gw        wire formats: bundle, revocations, tokens, sealing, placehold
 internal/engine    per-request rules (shared by proxy and reverse mode), streaming scrubber
 internal/ca        name-constrained CA and leaf cache
 internal/gwd       data plane: CONNECT + selective MITM (h1/h2), reverse mode, sync, cache, audit, metrics
-internal/cp        control plane: store, node and admin APIs, long-poll, dashboard, Uptime Kuma push
+internal/cp        control plane: store, node and admin APIs, long-poll, dashboard, opt-in web admin, Uptime Kuma push
+internal/bundle    bundle edits shared by gwctl and the web admin: secrets, folders, grants, env block
 internal/ctl       gwctl
 internal/testkit   test fixtures (fake values only)
 deploy/            hardened systemd units, sysctl, Caddyfile, box-side gw-env, latency probe, e2e smoke
 phase1/            credgw_mitm: the same rules as a single-node mitmproxy add-on (see phase1/README.md)
 ```
+
+## Web admin mode (opt-in `--admin-key`)
+
+By default the admin key never leaves the admin's machine, and the dashboard can only read, revoke and kill. If you run a single-owner gateway on a private network and want to manage secrets from a phone or another machine, you can give `gwcp` the admin key instead:
+
+```ini
+# deploy/systemd/gwcp.service
+LoadCredential=admin.key:/etc/credgw/creds/admin.key
+ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/credgw-cp \
+    --admin-key ${CREDENTIALS_DIRECTORY}/admin.key
+```
+
+`/admin` then adds:
+
+- **Secrets:** a list with each secret's hosts, base URL, placeholder, methods, canary flag and last rotation. Add or rotate a secret with a value field that has a show/hide toggle; on save the value is sealed to every enrolled node, the bundle is re-signed with a bumped version, and nodes pick it up within a second. A saved value is never shown again, logged, or returned by any API. Delete asks for confirmation.
+- **Folders:** a folder is a project. Create, delete, or clone one (copying another folder's grants), and tick secrets in a grant matrix. A secret is stored once however many folders use it.
+- **Tokens:** mint a box token for a folder, box name and TTL. The result page shows the token once, with a ready-to-copy env block (`GW_PROJECT`, `GW_TOKEN`, `GW_PROXY_NODES`, `GW_REVERSE_NODES`, placeholders). The token is not stored.
+
+Access uses the same gate as the dashboard: loopback plus a `Tailscale-User-Login` in `--logins`, or the `--admin-token` bearer. Browser POSTs also need a per-user CSRF token and a same-origin `Sec-Fetch-Site` or `Origin`. `gwcp` refuses to start if the key doesn't match `--admin-pub`. Without `--admin-key`, every `/admin` route returns 404 and `gwcp` behaves exactly as in offline-key mode.
+
+Node enrollment stays in `gwctl` (`gwctl node add`), so node keys never come from a browser. `gwctl` keeps working alongside the web admin; both sign with the same admin key, and gwctl accepts bundles the web admin signed since its last run.
+
+**Tradeoff.** In this mode, whoever controls the `gwcp` host or its admin login controls the root of trust: they can point a secret at a host they own and have nodes send it there, or grant any secret to any project. They still can't read stored values from disk, since those stay sealed to the nodes. Use it only where the control plane is as trusted as your laptop: a single-owner host, reachable only over your private network, with no untrusted agents and password-gated sudo. Offline-key mode remains the default and is the right choice for maximum separation.
 
 ## Production deployment
 
@@ -143,7 +167,7 @@ phase1/            credgw_mitm: the same rules as a single-node mitmproxy add-on
 
 **Control plane.** Run `gwcp keygen`, install `deploy/systemd/gwcp.service`, and publish it only on a private network, for example with `tailscale serve`. The dashboard trusts the `Tailscale-User-Login` header only from loopback, and only for the logins in `--logins`. Automation can use the `--admin-token` bearer. Authorize its key from the admin machine with `gwctl control add <CONTROL_PUB> --projects '*' --max-ttl 720h`.
 
-**Secrets.** Run `gwctl secret set NAME --hosts …` (hidden prompt; the value is sealed to every enrolled node), then `gwctl grant <project> NAME…`. After enrolling a new node, run `gwctl secret rotate NAME` for each secret so the new node can unseal it; gwctl lists which ones.
+**Secrets.** Run `gwctl secret set NAME --hosts …` (hidden prompt; the value is sealed to every enrolled node), then `gwctl grant <project> NAME…`. `gwctl project add project-b --clone project-a` copies one project's grants to a new one. After enrolling a new node, run `gwctl secret rotate NAME` for each secret so the new node can unseal it; gwctl lists which ones.
 
 **Boxes.** Run `gwctl token mint --project project-a --box box-1 --ttl 24h`. Give the box the env block it prints, the CA certificate at `/etc/credgw/gateway-ca.pem`, and `deploy/box/gw-env`. Then on the box:
 

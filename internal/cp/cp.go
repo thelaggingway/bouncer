@@ -40,7 +40,10 @@ type Config struct {
 	AllowedLogins []string           // Tailscale logins allowed on the admin API and dashboard
 	AdminToken    string             // optional bearer for automation (box provisioning scripts)
 	KumaPushURL   string             // optional Uptime Kuma push monitor
-	Log           *slog.Logger
+	// AdminSigningKey enables the web admin (see webadmin.go). Nil, the
+	// default, keeps gwcp ciphertext-only: it cannot change the bundle.
+	AdminSigningKey ed25519.PrivateKey
+	Log             *slog.Logger
 }
 
 // TokenRecord is what the control plane remembers about a minted token. The
@@ -78,6 +81,7 @@ type Server struct {
 	changed   chan struct{} // closed and replaced on every change (long-poll wakeup)
 	seen      map[string]nodeSeen
 	events    *eventLog
+	csrfKey   []byte
 }
 
 // Open loads (or initializes) the control plane's state.
@@ -88,7 +92,10 @@ func Open(cfg Config) (*Server, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, changed: make(chan struct{}), seen: map[string]nodeSeen{},
+	if cfg.AdminSigningKey != nil && !cfg.AdminSigningKey.Public().(ed25519.PublicKey).Equal(cfg.AdminKey) {
+		return nil, errors.New("--admin-key does not match --admin-pub")
+	}
+	s := &Server{cfg: cfg, changed: make(chan struct{}), seen: map[string]nodeSeen{}, csrfKey: newCSRFKey(),
 		st: state{NodeTokens: map[string]string{}}}
 	data, err := os.ReadFile(s.statePath())
 	switch {
@@ -173,6 +180,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /{$}", s.admin(s.dashboard))
 	mux.HandleFunc("POST /ui/{action}", s.admin(s.uiAction))
+	s.adminRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	return mux
 }

@@ -75,6 +75,8 @@ func serve(args []string) error {
 	logins := fs.String("logins", os.Getenv("GW_LOGINS"), "comma-separated Tailscale logins allowed on the dashboard and admin API")
 	adminTokenFile := fs.String("admin-token", cred("admin-token"), "optional file with a bearer token for automation")
 	kuma := fs.String("kuma-push-url", os.Getenv("GW_KUMA_PUSH_URL"), "optional Uptime Kuma push URL")
+	adminKey := fs.String("admin-key", "", "OPT-IN web admin: admin signing key file (e.g. $CREDENTIALS_DIRECTORY/admin.key). "+
+		"Lets the dashboard edit secrets, folders and tokens, but makes this host hold the root of trust. Off by default.")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -89,6 +91,13 @@ func serve(args []string) error {
 	if err != nil {
 		return fmt.Errorf("control key: %w", err)
 	}
+	var signing ed25519.PrivateKey
+	if *adminKey != "" {
+		if signing, err = gw.ReadSigningKey(*adminKey); err != nil {
+			return fmt.Errorf("--admin-key: %w", err)
+		}
+		log.Warn("web admin enabled: this host holds the admin signing key (see README, Web admin mode)")
+	}
 	adminToken := ""
 	if b, err := os.ReadFile(*adminTokenFile); err == nil {
 		adminToken = strings.TrimSpace(string(b))
@@ -100,7 +109,7 @@ func serve(args []string) error {
 		}
 	}
 	srv, err := cp.Open(cp.Config{DataDir: *data, AdminKey: admin, ControlKey: control, AllowedLogins: allowed,
-		AdminToken: adminToken, KumaPushURL: *kuma, Log: log})
+		AdminToken: adminToken, KumaPushURL: *kuma, AdminSigningKey: signing, Log: log})
 	if err != nil {
 		return err
 	}
