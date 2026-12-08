@@ -1,0 +1,11 @@
+# Restart gwd when Caddy renews the public certificate (about every 60 days).
+# Edit the path to match GW_PUBLIC_NAME in /etc/credgw/gwd.env.
+[Unit]
+Description=Restart gwd on certificate renewal
+
+[Path]
+PathChanged=/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/gw-node-1.example.com/gw-node-1.example.com.crt
+Unit=gwd-cert-reload.service
+
+[Install]
+WantedBy=multi-user.target

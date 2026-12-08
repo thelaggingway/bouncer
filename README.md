@@ -1,0 +1,167 @@
+# credgw
+
+**A self-hosted credential-injection gateway for sandboxes and AI agents.** Your boxes (VMs, containers, notebooks, agent sandboxes) never hold a real API key. Each one gets a scoped token and placeholders such as `GH_TOKEN=gw_ph_GH_TOKEN`. credgw swaps each placeholder for the real value only on its way to that secret's own hosts, and scrubs real values out of the responses.
+
+If a sandbox, or the provider hosting it, is breached, the attacker gets placeholders and one token. You revoke that token, box or project in about a second, and you never have to rotate a key at the upstream provider.
+
+```
+                 admin laptop
+          gwctl (offline admin key: signs bundles, seals secrets)
+                       │  signed bundle (secret values sealed to each node)
+                       ▼
+     ┌──────────── gwcp: control plane ─────────────┐
+     │ ciphertext + metadata only · mints box tokens │
+     │ revocations (long-poll) · audit · dashboard   │
+     └──────┬────────────────────────────┬───────────┘
+   bundle + revocations           audit events (metadata only)
+            ▼                            ▲
+  ┌────────── gwd: data plane (1..n nodes) ───────────┐
+  │ :8443 explicit HTTPS proxy, selective MITM        │   real key ──▶ api.github.com
+  │ :443  reverse proxy /t/<token>/p/<NAME>/…         │   real key ──▶ api.openai.com …
+  │ in-memory bundle · encrypted cache · /metrics     │
+  └──────────────────────▲────────────────────────────┘
+                         │ one token, placeholders only
+           box: GH_TOKEN=gw_ph_GH_TOKEN, HTTPS_PROXY=https://project-a:<token>@gw…
+```
+
+## Features
+
+- **Swap anywhere.** Placeholders are replaced in any header (`Authorization`, `x-api-key`, custom ones), inside HTTP Basic (how `git` sends tokens), in the path and query, and in JSON, form and text bodies. Values are re-encoded for each format.
+- **Format-preserving placeholders.** `sk_live_gwph_STRIPE_API_KEY` keeps working with clients that check a key's prefix.
+- **Selective MITM.** Only port 443 of a secret host is decrypted, with a **name-constrained CA** whose permitted DNS names are exactly those hosts. Every other destination is an authenticated blind TCP tunnel.
+- **Reverse mode.** `/t/<token>/p/<NAME>/…` works for clients with a base-URL setting, with no CA and no CONNECT round trip.
+- **Response scrubbing.** Real values are replaced with placeholders in response headers and bodies: raw, URL-encoded, JSON-escaped, and inside base64. An echoed `Authorization: Basic …` comes back decoding to the placeholder. Scrubbing streams, so server-sent events still arrive live.
+- **Alarms.**
+  - `leak`: a box sent a real value, which is blocked.
+  - `canary`: a decoy secret was touched, which is blocked.
+  - `stray`: a placeholder went somewhere it isn't allowed. It's harmless, but logged.
+  - Method allowlists per secret.
+- **Split trust.** The admin key that defines secrets and grants stays offline. The control plane stores only ciphertext and can mint tokens only within limits the admin set. Nodes refuse unsigned or older bundles.
+- **Instant revocation.** Revoke a token, box, project or secret. It long-polls to every node, which also cuts that box's open connections. In tests it takes about 10 ms.
+- **Keeps serving during outages.** Nodes enforce the last verified state from an encrypted local cache while the control plane is down.
+- **Metadata-only audit.** Events record host, method, path without query, status, latency and secret names. They never record values, tokens, bodies or query strings. Prometheus `/metrics` included.
+- **Small and boring.** Go standard library plus `golang.org/x/crypto` and `x/term`. HTTP/2 on both legs.
+
+## MITM mode vs reverse mode
+
+| | Explicit proxy + selective MITM (`:8443`) | Reverse mode (`:443`, `/t/<token>/p/<NAME>/…`) |
+|---|---|---|
+| Works with | any client that honors `HTTPS_PROXY` (curl, `gh`, git, Python, Go, Node with `NODE_USE_ENV_PROXY=1`) | clients with a base-URL setting (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `HF_ENDPOINT`, `git url.<base>.insteadOf`, SDK `baseURL`) |
+| Box needs | the gateway CA in its trust store, for secret hosts only | nothing but the URL |
+| Cold-request cost | one extra round trip for CONNECT, plus TLS to the gateway | none beyond TLS to the gateway |
+| Token travels in | `Proxy-Authorization`, inside TLS when the proxy URL is `https://` | the URL path, inside TLS |
+| Non-secret traffic | blind tunnel, or `NO_PROXY` to go direct | not involved |
+| Pick it when | the client hardcodes `https://api.…` | you can point the client at a base URL |
+
+Use reverse mode wherever a client lets you, and MITM for the rest. `deploy/box/gw-env` sets up both on a box.
+
+## Quickstart (one machine, about 2 minutes)
+
+You need Go 1.27 or later, curl and openssl. `make smoke` runs the same flow below, scripted end to end.
+
+```bash
+make build                                    # bin/gwd bin/gwcp bin/gwctl
+export GW_CONFIG=$PWD/.demo/admin GW_CP_URL=http://127.0.0.1:18090 GW_ADMIN_TOKEN=demo-admin-token
+mkdir -p .demo && echo -n $GW_ADMIN_TOKEN > .demo/admin-token
+
+ADMIN_PUB=$(bin/gwctl admin keygen)           # offline root of trust
+CTL_PUB=$(bin/gwcp keygen --out .demo/control.key)
+NODE_PUB=$(bin/gwd keygen --out .demo/node.key)
+
+bin/gwcp serve --admin-pub $ADMIN_PUB --control-key .demo/control.key --admin-token .demo/admin-token \
+  --data .demo/cp --listen 127.0.0.1:18090 &
+
+bin/gwctl init
+bin/gwctl control add $CTL_PUB --max-ttl 48h
+bin/gwctl node add gw-node-1 --pubkey $NODE_PUB --proxy-url https://localhost:18443 \
+  --reverse-url http://127.0.0.1:18081 > .demo/node-token
+printf 'demo-secret-value-123\n' | bin/gwctl secret set DEMO_KEY --hosts httpbin.org
+bin/gwctl project add project-a && bin/gwctl grant project-a DEMO_KEY
+bin/gwctl ca init --out .demo/ca
+
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=localhost \
+  -addext subjectAltName=DNS:localhost -keyout .demo/px.key -out .demo/px.crt
+bin/gwd serve --node-id gw-node-1 --admin-pub $ADMIN_PUB --node-key .demo/node.key \
+  --ca-cert .demo/ca/ca.pem --ca-key .demo/ca/ca.key --control-url $GW_CP_URL --node-token .demo/node-token \
+  --cache .demo/cache.enc --tls-cert .demo/px.crt --tls-key .demo/px.key \
+  --proxy-addr 127.0.0.1:18443 --reverse-addr 127.0.0.1:18081 --metrics-addr 127.0.0.1:19108 &
+
+bin/gwctl token mint --project project-a --box demo-box --ttl 1h > .demo/box.env   # what a box receives
+set -a; . .demo/box.env; set +a
+curl -s --proxy "https://project-a:$GW_TOKEN@localhost:18443" --proxy-cacert .demo/px.crt \
+  --cacert .demo/ca/ca.pem -H "X-Key: $DEMO_KEY" https://httpbin.org/headers
+# httpbin received the real value; the response shows "X-Key": "gw_ph_DEMO_KEY"
+bin/gwctl revoke box project-a/demo-box       # the next request gets 407
+```
+
+## Security model
+
+| Key | Lives | Can |
+|---|---|---|
+| Admin Ed25519 (`gwctl admin keygen`) | offline, on the admin's machine | sign bundles: secrets, hosts, grants, nodes, control keys |
+| Node X25519 (`gwd keygen`) | each node, as a systemd credential | unseal secret values sealed to that node |
+| Control Ed25519 (`gwcp keygen`) | control plane | mint box tokens for the projects and max TTL the bundle allows; sign revocations, which only remove access |
+| Name-constrained CA | each node, as a systemd credential | issue certificates for the secret hosts only |
+
+| If this is compromised | The attacker gets | Mitigation |
+|---|---|---|
+| A sandbox | its token, so the ACL'd hosts until revoked, plus placeholders. Never a real value: echoes are scrubbed, and a real value sent by a box is blocked | per-project grants, method allowlists, short TTLs, revocation, least-privilege upstream keys |
+| The sandbox provider | every box token and env var. No real keys | revoke the provider's projects; nothing to rotate upstream |
+| The control plane | audit metadata, a DoS, tokens within the control key's limits | it cannot read secrets, add hosts or grants, or roll nodes back (signed, versioned bundles; `gwctl` pins node keys and the last version it signed) |
+| The CA key | certificates for secret hosts only, and it still needs a network position on a box | name constraints; one CA per deployment; trust it only inside sandboxes |
+| A data-plane node | the secrets in its memory and its traffic. This is the trusted component | dedicated minimal host, hardened systemd unit (`DynamicUser`, `LoadCredential`, no swap or core dumps), `kernel.yama.ptrace_scope=2`, canary secrets |
+
+What credgw is not:
+
+- **Not a firewall.** Boxes keep direct internet access unless you remove it.
+- **Not a decoder for every format.** A real value hidden inside an encoding other than the ones listed above (for example gzip, or encryption done by the upstream) can't be scrubbed. Keep upstream keys least-privilege and spend-capped.
+
+## Repository layout
+
+```
+cmd/gwd  cmd/gwcp  cmd/gwctl     the binaries
+internal/gw        wire formats: bundle, revocations, tokens, sealing, placeholders, host matching
+internal/engine    per-request rules (shared by proxy and reverse mode), streaming scrubber
+internal/ca        name-constrained CA and leaf cache
+internal/gwd       data plane: CONNECT + selective MITM (h1/h2), reverse mode, sync, cache, audit, metrics
+internal/cp        control plane: store, node and admin APIs, long-poll, dashboard, Uptime Kuma push
+internal/ctl       gwctl
+internal/testkit   test fixtures (fake values only)
+deploy/            hardened systemd units, sysctl, Caddyfile, box-side gw-env, latency probe, e2e smoke
+phase1/            credgw_mitm: the same rules as a single-node mitmproxy add-on (see phase1/README.md)
+```
+
+## Production deployment
+
+**Data-plane nodes.** Use two or more small dedicated hosts in different failure domains, placed near your sandboxes. They should run no agents and have no sudo-capable users.
+
+1. On the node, run `gwd keygen --out /etc/credgw/creds/node.key` and copy the printed public key to the admin machine over SSH.
+2. On the admin machine, run `gwctl node add gw-node-1 --pubkey … --proxy-url https://gw-node-1.example.com:8443 --reverse-url https://gw-node-1.example.com`. It prints the node's API token; save it as `/etc/credgw/creds/node-token` on the node.
+3. On the admin machine, run `gwctl ca init --out ca`. Copy `ca.pem` to `/etc/credgw/ca.pem` and `ca.key` to `/etc/credgw/creds/ca.key` on each node.
+4. Install `deploy/caddy/Caddyfile`, `deploy/sysctl/90-credgw.conf` and `deploy/systemd/gwd*.{service,path}`. Fill in `/etc/credgw/gwd.env` (`GW_NODE_ID`, `GW_ADMIN_PUB`, `GW_CONTROL_URL`). Symlink Caddy's certificate for the node's name to `/etc/credgw/proxy.{crt,key}`.
+5. Open `:8443` (proxy) and `:443` (reverse mode, `/healthz`) to your sandboxes. Keep `/metrics` on loopback.
+
+**Control plane.** Run `gwcp keygen`, install `deploy/systemd/gwcp.service`, and publish it only on a private network, for example with `tailscale serve`. The dashboard trusts the `Tailscale-User-Login` header only from loopback, and only for the logins in `--logins`. Automation can use the `--admin-token` bearer. Authorize its key from the admin machine with `gwctl control add <CONTROL_PUB> --projects '*' --max-ttl 720h`.
+
+**Secrets.** Run `gwctl secret set NAME --hosts …` (hidden prompt; the value is sealed to every enrolled node), then `gwctl grant <project> NAME…`. After enrolling a new node, run `gwctl secret rotate NAME` for each secret so the new node can unseal it; gwctl lists which ones.
+
+**Boxes.** Run `gwctl token mint --project project-a --box box-1 --ttl 24h`. Give the box the env block it prints, the CA certificate at `/etc/credgw/gateway-ca.pem`, and `deploy/box/gw-env`. Then on the box:
+
+- `gw-env exec CMD`: run one command through the fastest healthy node. The proxy variables apply to that process only, so bulk traffic still goes direct.
+- `eval "$(gw-env print)"`: set up reverse-mode base URLs and git `insteadOf`.
+- `gw-env shims DIR`: wrap CLIs such as `gh`.
+
+**Kill switches.** Use the dashboard, or `gwctl token revoke ID`, `gwctl revoke box|project|secret VALUE`, and `gwctl restore …`.
+
+Before choosing node locations, run `deploy/scripts/gw-latency-probe.sh` from a box. It compares TLS time and TTFB for each API, direct and through the gateway.
+
+## Development
+
+```bash
+make test     # go vet, go test -race ./..., and the phase1 pytest suite (creates .venv on first run)
+make smoke    # the real binaries on loopback against httpbin.org with a fake secret
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

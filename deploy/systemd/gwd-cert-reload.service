@@ -1,0 +1,6 @@
+[Unit]
+Description=Restart gwd on certificate renewal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl try-restart gwd.service

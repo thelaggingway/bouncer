@@ -1,0 +1,22 @@
+# Data-plane node. Caddy obtains and renews the public certificate and fronts
+# reverse mode on :443. gwd itself serves the explicit proxy on :8443 with the
+# same certificate (HTTP CONNECT must be hijacked, which Caddy cannot pass on).
+#
+# Never add a `log` directive here: reverse-mode paths carry the box token
+# (/t/<token>/p/<NAME>/…), and query strings carry whatever the box sends.
+{
+	email ops@example.com
+	servers {
+		protocols h1 h2
+	}
+}
+
+gw-node-1.example.com {
+	# /healthz serves the box-side RTT probe; /t/… is reverse mode.
+	reverse_proxy 127.0.0.1:8081 {
+		flush_interval -1      # stream SSE as it arrives
+		transport http {
+			keepalive 90s
+		}
+	}
+}

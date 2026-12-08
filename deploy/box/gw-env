@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# gw-env: box-side client for the credential gateway.
+#
+# The box env (from `gwctl token mint`) holds GW_PROJECT, GW_TOKEN,
+# GW_PROXY_NODES, GW_REVERSE_NODES, GW_CA_FILE and one placeholder per secret.
+# Nothing here is a real secret.
+#
+#   gw-env pick                 print the fastest healthy node (cached 5 min, re-probed on failure)
+#   gw-env exec CMD [ARGS...]   run one command through the gateway (proxy env for that process only)
+#   gw-env print                print `export` lines for reverse-mode base URLs (eval "$(gw-env print)")
+#   gw-env shims DIR [TOOL...]  write wrappers (default: gh hf) into DIR (put DIR first on PATH)
+#
+# There is deliberately no global HTTPS_PROXY: bulk traffic (CDNs, HF Xet,
+# package registries) should go direct, not through the gateway.
+set -euo pipefail
+
+: "${GW_PROJECT:?GW_PROJECT is not set (box env from gwctl token mint)}"
+: "${GW_TOKEN:?GW_TOKEN is not set}"
+GW_CA_FILE=${GW_CA_FILE:-/etc/credgw/gateway-ca.pem}
+cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/credgw
+mkdir -p "$cache_dir"; chmod 700 "$cache_dir"
+
+# Hosts that never need a credential and carry bulk bytes: keep them off the gateway.
+GW_NO_PROXY=${GW_NO_PROXY:-"localhost,127.0.0.1,::1,objects.githubusercontent.com,codeload.github.com,cdn-lfs.huggingface.co,cdn-lfs-us-1.huggingface.co,cas-bridge.xethub.hf.co,cas-server.xethub.hf.co,transfer.xethub.hf.co,registry.npmjs.org,pypi.org,files.pythonhosted.org,proxy.golang.org"}
+
+# probe URL → prints "<seconds> <url>" or nothing when unhealthy.
+probe() {
+  local t
+  t=$(curl -fsS -o /dev/null --max-time 3 --cacert "$GW_CA_BUNDLE_FOR_PROBE" -w '%{time_connect} %{time_appconnect} %{time_total}' "$1/healthz" 2>/dev/null) || return 0
+  # time_total of a tiny GET ≈ RTT×3 (TCP, TLS, request): good enough to rank nodes.
+  echo "${t##* } $1"
+}
+
+pick() {
+  local cached="$cache_dir/node" now
+  now=$(date +%s)
+  if [[ -f $cached ]] && (( now - $(stat -c %Y "$cached") < 300 )); then
+    local node; node=$(<"$cached")
+    if [[ -n $(probe "$node") ]]; then echo "$node"; return; fi
+  fi
+  local best
+  best=$(for n in ${GW_PROXY_NODES:?GW_PROXY_NODES is empty}; do probe "$n" & done; wait) || true
+  best=$(sort -n <<<"$best" | awk 'NF{print $2; exit}')
+  if [[ -z $best ]]; then
+    echo "gw-env: no gateway node is healthy: $GW_PROXY_NODES" >&2; return 1
+  fi
+  echo "$best" >"$cached.tmp" && mv "$cached.tmp" "$cached"
+  echo "$best"
+}
+
+# The gateway CA must be trusted IN ADDITION to the system roots: tunneled
+# (non-secret) hosts present their real certificates.
+ca_bundle() {
+  local out="$cache_dir/ca-bundle.pem" sys
+  for sys in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
+    [[ -r $sys ]] && break
+  done
+  if [[ ! -s $out || $GW_CA_FILE -nt $out || $sys -nt $out ]]; then
+    cat "$sys" "$GW_CA_FILE" >"$out.tmp" && mv "$out.tmp" "$out"
+  fi
+  echo "$out"
+}
+
+GW_CA_BUNDLE_FOR_PROBE=$(ca_bundle)
+
+proxy_url() {
+  local node; node=$(pick)
+  # userinfo: project:token. The HTTPS scheme keeps the token off the wire in cleartext.
+  echo "${node/https:\/\//https://$GW_PROJECT:$GW_TOKEN@}"
+}
+
+cmd=${1:-}; shift || true
+case $cmd in
+  pick) pick ;;
+  exec)
+    (( $# )) || { echo "usage: gw-env exec CMD [ARGS...]" >&2; exit 2; }
+    px=$(proxy_url); ca=$(ca_bundle)
+    export HTTPS_PROXY="$px" https_proxy="$px" NO_PROXY="$GW_NO_PROXY" no_proxy="$GW_NO_PROXY"
+    export SSL_CERT_FILE="$ca" CURL_CA_BUNDLE="$ca" REQUESTS_CA_BUNDLE="$ca" GIT_SSL_CAINFO="$ca"
+    export NODE_EXTRA_CA_CERTS="$GW_CA_FILE" NODE_USE_ENV_PROXY=1
+    exec "$@" ;;
+  print)
+    rev=${GW_REVERSE_NODES%% *}
+    [[ -n $rev ]] || { echo "gw-env: GW_REVERSE_NODES is empty" >&2; exit 1; }
+    base="$rev/t/$GW_TOKEN/p"
+    # Only for secrets this box holds as a gateway placeholder (never redirect a real key).
+    ph() { [[ ${!1:-} =~ (gw_ph_|gwph_)$1$ ]]; }
+    if ph ANTHROPIC_API_KEY; then echo "export ANTHROPIC_BASE_URL='$base/ANTHROPIC_API_KEY'"; fi
+    if ph OPENAI_API_KEY; then echo "export OPENAI_BASE_URL='$base/OPENAI_API_KEY/v1'"; fi
+    if ph HF_TOKEN; then echo "export HF_ENDPOINT='$base/HF_TOKEN'"; fi
+    if ph GH_TOKEN; then
+      # git over reverse mode needs no CA and no CONNECT round trip.
+      echo "git config --global url.'$base/GH_TOKEN/'.insteadOf https://github.com/"
+      echo "git config --global credential.helper '!f() { echo username=x-access-token; echo password=\$GH_TOKEN; }; f'"
+    fi
+    true ;;
+  shims)
+    dir=${1:?usage: gw-env shims DIR [TOOL...]}; shift; mkdir -p "$dir"
+    self=$(readlink -f "$0")
+    tools=("$@"); (( ${#tools[@]} )) || tools=(gh hf)
+    for tool in "${tools[@]}"; do
+      real=$(PATH=$(sed "s#$dir:##g" <<<"$PATH") command -v "$tool" || true)
+      [[ -n $real ]] || continue
+      printf '#!/bin/sh\nexec %q exec %q "$@"\n' "$self" "$real" >"$dir/$tool"
+      chmod 755 "$dir/$tool"; echo "shim: $tool → $real"
+    done ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

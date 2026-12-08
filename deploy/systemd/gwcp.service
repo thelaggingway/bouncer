@@ -1,0 +1,51 @@
+# credgw control plane. Run one primary and keep a warm standby (copy /var/lib/credgw-cp).
+# It holds ciphertext, metadata and the narrow minting key; never a secret value.
+#   /etc/credgw/creds/control.key       from `gwcp keygen`, root:root 0600
+#   /etc/credgw/creds/admin-token       optional bearer for box-provisioning automation
+#   /etc/credgw/gwcp.env                GW_ADMIN_PUB, GW_LOGINS, GW_KUMA_PUSH_URL
+# Publish on your private network only, e.g. with Tailscale:  tailscale serve --bg --https=443 http://127.0.0.1:8090
+[Unit]
+Description=credgw control plane (gwcp)
+Wants=network-online.target
+After=network-online.target tailscaled.service
+
+[Service]
+EnvironmentFile=/etc/credgw/gwcp.env
+LoadCredential=control.key:/etc/credgw/creds/control.key
+LoadCredential=admin-token:/etc/credgw/creds/admin-token
+ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/credgw-cp
+Restart=always
+RestartSec=2
+
+DynamicUser=yes
+StateDirectory=credgw-cp
+StateDirectoryMode=0700
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+LimitCORE=0
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @mount @debug
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
