@@ -3,8 +3,10 @@ package cp
 import (
 	"bufio"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +47,7 @@ func openEventLog(dir string) (*eventLog, error) {
 		for sc.Scan() {
 			var e gw.Event
 			if json.Unmarshal(sc.Bytes(), &e) == nil {
+				cleanAuditEvent(&e)
 				l.push(e)
 			}
 		}
@@ -99,13 +102,94 @@ func (l *eventLog) prune() {
 
 // recent returns the newest n events, newest first.
 func (l *eventLog) recent(n int) []gw.Event {
+	return l.matching(n, func(gw.Event) bool { return true })
+}
+
+func (l *eventLog) matching(n int, match func(gw.Event) bool) []gw.Event {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	out := make([]gw.Event, 0, min(n, len(l.ring)))
 	for i := len(l.ring) - 1; i >= 0 && len(out) < n; i-- {
-		out = append(out, l.ring[i])
+		if e := l.ring[i]; match(e) {
+			out = append(out, e)
+		}
 	}
 	return out
+}
+
+func isAlarm(e gw.Event) bool { return e.Kind == "stray" || e.Alarm() }
+
+// Raw paths and notes can contain credentials even on non-alarm events.
+// Retain only the structured secret name from known alarm messages.
+func cleanAuditEvent(e *gw.Event) {
+	var name string
+	switch e.Kind {
+	case "leak":
+		if rest, ok := strings.CutPrefix(e.Note, "real value of "); ok {
+			if secret, ok := strings.CutSuffix(rest, " sent by a box"); ok {
+				name = secret
+			}
+		}
+	case "canary":
+		if secret, ok := strings.CutPrefix(e.Note, "canary "); ok {
+			name = secret
+		}
+	}
+	e.Path, e.Note = "", ""
+	if len(e.Secrets) == 0 && gw.NameRE.MatchString(name) {
+		e.Secrets = []string{name}
+	}
+}
+
+func (s *Server) eventsPage(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	data := struct {
+		Project, Box, Secret, Host, Kind string
+		Alarms, More                     bool
+		Kinds                            []string
+		Events                           []gw.Event
+		Stray                            []Row
+	}{Project: strings.TrimSpace(q.Get("project")), Box: strings.TrimSpace(q.Get("box")),
+		Secret: strings.ToUpper(strings.TrimSpace(q.Get("secret"))), Host: strings.TrimSpace(q.Get("host")), Kind: q.Get("kind"),
+		Alarms: q.Get("alarms") == "1", Kinds: []string{"swap", "pass", "tunnel", "auth", "stray", "leak", "canary", "denied", "error"}}
+	const limit = 200
+	data.Events = s.events.matching(limit+1, func(e gw.Event) bool {
+		return (data.Project == "" || data.Project == e.Project) && (data.Box == "" || data.Box == e.Box) &&
+			(data.Secret == "" || slices.Contains(e.Secrets, data.Secret) || slices.Contains(e.Stray, data.Secret)) &&
+			(data.Host == "" || strings.EqualFold(data.Host, e.Host)) &&
+			(data.Kind == "" || data.Kind == e.Kind || (data.Kind == "stray" && len(e.Stray) > 0)) &&
+			(!data.Alarms || isAlarm(e))
+	})
+	data.More = len(data.Events) > limit
+	if data.More {
+		data.Events = data.Events[:limit]
+	}
+	counts := map[string]Row{}
+	for _, e := range data.Events {
+		if e.Host != "" && (len(e.Stray) != 0 || e.Kind == "stray") {
+			x := counts[e.Host]
+			x.Key, x.Calls, x.Last = e.Host, x.Calls+1, latest(x.Last, e.TS)
+			counts[e.Host] = x
+		}
+	}
+	for _, row := range counts {
+		data.Stray = append(data.Stray, row)
+	}
+	sort.Slice(data.Stray, func(i, j int) bool {
+		a, b := data.Stray[i], data.Stray[j]
+		if a.Calls != b.Calls {
+			return a.Calls > b.Calls
+		}
+		return a.Key < b.Key
+	})
+	s.render(w, r, "events", "Events", data)
+}
+
+func latest(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return b
+	}
+	return a
 }
 
 // Row is one aggregated line on the dashboard.
@@ -137,7 +221,7 @@ func (l *eventLog) summary(since time.Time, key func(gw.Event) []string) []Row {
 			if e.Status >= 400 || e.Kind == "error" {
 				r.Errors++
 			}
-			if e.Alarm() {
+			if isAlarm(e) {
 				r.Alarms++
 			}
 			if e.TS.After(r.Last) {
@@ -157,6 +241,11 @@ func (l *eventLog) summary(since time.Time, key func(gw.Event) []string) []Row {
 		}
 		out = append(out, *r)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Calls > out[j].Calls })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Calls != out[j].Calls {
+			return out[i].Calls > out[j].Calls
+		}
+		return out[i].Key < out[j].Key
+	})
 	return out
 }

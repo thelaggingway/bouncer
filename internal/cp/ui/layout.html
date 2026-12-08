@@ -1,0 +1,62 @@
+{{define "head"}}<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Bouncer</title>
+<script src="/ui/app.js"></script><link rel="stylesheet" href="/ui/app.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<aside class="rail">
+  <a class="brand" href="/" aria-label="Bouncer home"><span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4 6 8v7c0 6 4 10 10 13 6-3 10-7 10-13V8L16 4Z"/><path d="m11 15 4 4 6-7"/></svg></span><span>Bouncer<small>CONTROL PLANE</small></span></a>
+  <button type="button" class="menu" aria-controls="nav" aria-expanded="false" data-menu hidden>Menu <span aria-hidden="true">☰</span></button>
+  <nav id="nav" aria-label="Main navigation">
+    <p class="nav-label">Workspace</p>
+    <a href="/"{{if eq .Section "overview"}} aria-current="page"{{end}}><span aria-hidden="true">01</span> Overview</a>
+    {{if .WebAdmin}}<a href="/admin/secrets"{{if eq .Section "secrets"}} aria-current="page"{{end}}><span aria-hidden="true">02</span> Secrets</a>
+    <a href="/admin/folders"{{if eq .Section "folders"}} aria-current="page"{{end}}><span aria-hidden="true">03</span> Folders</a>{{end}}
+    <p class="nav-label">Observability</p>
+    <a href="/events"{{if eq .Section "events"}} aria-current="page"{{end}}><span aria-hidden="true">04</span> Events</a>
+    <a href="/nodes"{{if eq .Section "nodes"}} aria-current="page"{{end}}><span aria-hidden="true">05</span> Nodes</a>
+  </nav>
+  <div class="rail-foot"><span class="pilot"></span><div><b>{{if .WebAdmin}}Web admin enabled{{else}}Offline signing{{end}}</b><small>{{.Who}}</small></div></div>
+</aside>
+<div class="workspace">
+  <header class="topbar"><span>Gateway <span class="slash" aria-hidden="true">/</span> <b>{{.Title}}</b></span><button type="button" data-theme-toggle hidden>Dark mode</button></header>
+  <main id="content">
+  {{with .Flash}}<p role="status" class="notice {{if failed .}}danger{{else}}positive{{end}}">{{.}}</p>{{end}}
+{{end}}
+
+{{define "foot"}}
+  </main>
+</div>
+<span class="sr-only" role="status" id="ui-status"></span>
+</body></html>
+{{end}}
+
+{{define "init"}}
+<div class="notice"><strong>No signed bundle yet.</strong> Create one to authorize this control plane to mint tokens. Then enroll a node with <code>gwctl node add</code>.
+  <form method="post" action="/admin/init"><input type="hidden" name=csrf value="{{.CSRF}}"><button class="primary">Create bundle</button></form>
+</div>
+{{end}}
+
+{{define "switch"}}{{$csrf := index . 0}}{{$row := index . 1}}
+<form method="post" action="/ui/{{if $row.Off}}restore{{else}}revoke{{end}}">
+  <input type="hidden" name=csrf value="{{$csrf}}"><input type="hidden" name="kind" value="{{$row.Kind}}">
+  <input type="hidden" name="value" value="{{$row.Name}}"><input type="hidden" name="from" value="{{$row.From}}">
+  {{if $row.Off}}<button class="small" aria-label="Turn on {{$row.Kind}} {{$row.Name}}">Turn on</button>{{else}}<button class="small danger" aria-label="Kill {{$row.Kind}} {{$row.Name}}">Kill</button>{{end}}
+</form>
+{{end}}
+
+{{define "token-rows"}}{{$csrf := index . 0}}{{$rows := index . 1}}{{$folder := index . 2}}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Box tokens"><table>
+  <thead><tr><th scope="col">Box / token ID</th><th scope="col">Expires in</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+  <tbody>{{range $rows}}<tr>
+    <td><strong>{{if not $folder}}{{.Rec.Project}} / {{end}}{{.Rec.Box}}</strong><br><code class="muted">{{.Rec.ID}}</code></td>
+    <td class="nowrap">{{until .Rec.Expires}}</td><td>{{if .Revoked}}<span class="pill danger">Revoked</span>{{else if .Blocked}}<span class="pill warning">Blocked by scope</span>{{else}}<span class="pill positive">Active</span>{{end}}</td>
+    <td class="align-end"><form method="post" action="/ui/{{if .Revoked}}restore{{else}}revoke{{end}}">
+      <input type="hidden" name=csrf value="{{$csrf}}"><input type="hidden" name="kind" value="token"><input type="hidden" name="value" value="{{.Rec.ID}}">
+      {{if $folder}}<input type="hidden" name="from" value="folders"><input type="hidden" name="folder" value="{{$folder}}">{{end}}
+      {{if .Revoked}}<button class="small" aria-label="Restore token for {{.Rec.Box}}">Restore</button>{{else}}<button class="small danger" aria-label="Revoke token for {{.Rec.Box}}">Revoke</button>{{end}}
+    </form></td>
+  </tr>{{else}}<tr><td colspan="4" class="empty">No unexpired tokens.</td></tr>{{end}}</tbody>
+</table></div>
+{{end}}

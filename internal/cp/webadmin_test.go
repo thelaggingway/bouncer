@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -56,7 +57,7 @@ func newWebAdmin(t *testing.T, enabled bool) *webAdmin {
 	k := testkit.New(t)
 	pub, admin, _ := ed25519.GenerateKey(rand.Reader)
 	w := &webAdmin{t: t, k: k, dataDir: t.TempDir(), logs: &syncBuf{}, admin: admin}
-	cfg := cp.Config{DataDir: w.dataDir, AdminKey: pub, ControlKey: k.Control, AllowedLogins: []string{login},
+	cfg := cp.Config{DataDir: w.dataDir, AdminKey: pub, ControlKey: k.Control, AllowedLogins: []string{login, "second@example.com"},
 		AdminToken: adminToken, Log: slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 	if enabled {
 		cfg.AdminSigningKey = admin
@@ -171,7 +172,7 @@ func (w *webAdmin) bootstrap() {
 
 func TestWebAdminDisabledByDefault(t *testing.T) {
 	w := newWebAdmin(t, false)
-	for _, path := range []string{"/admin"} {
+	for _, path := range []string{"/admin", "/admin/", "/admin/secrets", "/admin/secrets/new", "/admin/secrets/rotate?name=GH_TOKEN", "/admin/folders", "/admin/mint"} {
 		if code, _ := w.get(path); code != http.StatusNotFound {
 			t.Errorf("GET %s = %d with web admin off, want 404", path, code)
 		}
@@ -179,15 +180,36 @@ func TestWebAdminDisabledByDefault(t *testing.T) {
 	for _, action := range []string{"secret", "secret-delete", "project", "project-delete", "grants", "mint", "init"} {
 		resp := w.post("/admin/"+action, url.Values{"name": {"X_KEY"}, "value": {valueA}, "csrf": {"x"}}, nil)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
+		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("POST /admin/%s = %d with web admin off", action, resp.StatusCode)
 		}
 	}
 	if err := w.srv.Edit(func(*gw.Bundle) error { return nil }); err == nil {
 		t.Error("Edit worked without the admin key")
 	}
-	if _, body := w.get("/"); strings.Contains(body, `href="/admin"`) {
-		t.Error("dashboard links to the admin page with web admin off")
+	signed, err := gw.SignBundle(w.admin, w.k.Bundle(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.srv.PutBundle(signed); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/events", "/nodes"} {
+		if code, body := w.get(path); code != http.StatusOK || strings.Contains(body, `href="/admin`) {
+			t.Errorf("%s with web admin off: %d or links to web admin", path, code)
+		}
+	}
+	for _, headers := range []map[string]string{{"Sec-Fetch-Site": "cross-site"}, nil} {
+		form := url.Values{"kind": {"project"}, "value": {testkit.ProjectMain}}
+		want := http.StatusForbidden
+		if headers == nil {
+			want = http.StatusSeeOther
+		}
+		resp := w.post("/ui/revoke", form, headers)
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("kill switch with web admin off: %d, want %d", resp.StatusCode, want)
+		}
 	}
 	// Mismatched keys are refused at startup.
 	_, other, _ := ed25519.GenerateKey(rand.Reader)
@@ -197,9 +219,124 @@ func TestWebAdminDisabledByDefault(t *testing.T) {
 	}
 }
 
+func TestExplorerFilters(t *testing.T) {
+	w := newWebAdmin(t, true)
+	w.bootstrap()
+	var node struct{ Token string }
+	request := func(method, path, token, body string) *http.Response {
+		t.Helper()
+		r, err := http.NewRequest(method, w.ts.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	resp := request("POST", "/v1/admin/nodes", adminToken, `{"id":"`+testkit.NodeID+`"}`)
+	if err := json.NewDecoder(resp.Body).Decode(&node); err != nil || node.Token == "" {
+		t.Fatalf("enrolling node: %v", err)
+	}
+	resp.Body.Close()
+	resp = request("GET", "/v1/node/bundle?have=2", node.Token, "")
+	resp.Body.Close()
+	w.do("/admin/secret", url.Values{"name": {"SEARCH_KEY"}, "hosts": {"search.example.com"}, "value": {valueA}})
+	if err := w.srv.Edit(func(b *gw.Bundle) error {
+		b.Nodes = append(b.Nodes, gw.Node{ID: "node-extra", PublicKey: w.k.NodePub[:], ReverseURL: "https://extra.example.com"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := w.get("/nodes"); code != 200 || !strings.Contains(body, "node-extra") ||
+		!strings.Contains(html.UnescapeString(body), gw.B64.EncodeToString(w.k.NodePub[:])) || !strings.Contains(body, "SEARCH_KEY") {
+		t.Fatalf("node inspector does not show pins and unsealed secrets (HTTP %d)", code)
+	}
+	w.do("/ui/revoke", url.Values{"kind": {"secret"}, "value": {"SEARCH_KEY"}})
+	if _, body := w.get("/admin/secrets?unsealed=1&state=killed"); !strings.Contains(body, "/admin/secrets/rotate?name=SEARCH_KEY") {
+		t.Fatal("secret should match unsealed + killed filters")
+	}
+	if _, body := w.get("/admin/secrets?state=active"); strings.Contains(body, "/admin/secrets/rotate?name=SEARCH_KEY") {
+		t.Fatal("active filter includes a killed secret")
+	}
+	now := time.Now()
+	batch, _ := json.Marshal([]gw.Event{
+		{TS: now, Project: "studio", Box: "box-1", Kind: "pass", Method: "GET", Host: "uploads.example.com", Stray: []string{"SEARCH_KEY"}},
+		{TS: now, Project: "studio", Box: "box-1", Kind: "swap", Method: "PUT", Host: "uploads.example.com", Path: "/" + valueB, Secrets: []string{"SEARCH_KEY"}},
+		{TS: now, Project: "studio", Box: "box-2", Kind: "canary", Method: "DELETE", Host: "uploads.example.com", Secrets: []string{"SEARCH_KEY"}, Note: valueB},
+		{TS: now, Project: "studio", Box: "box-2", Kind: "leak", Host: "uploads.example.com", Path: "/" + valueA, Note: "real value of SEARCH_KEY sent by a box"},
+	})
+	resp = request("POST", "/v1/node/events", node.Token, string(batch))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("post events: %d", resp.StatusCode)
+	}
+	for _, path := range []string{"/events?kind=leak&secret=SEARCH_KEY", "/v1/admin/events"} {
+		res := request("GET", path, adminToken, "")
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		noValues(t, path, string(body))
+		if res.StatusCode != 200 || !strings.Contains(string(body), "SEARCH_KEY") || !strings.Contains(string(body), "leak") {
+			t.Errorf("%s: missing leak event (HTTP %d)", path, res.StatusCode)
+		}
+	}
+	noValues(t, "server logs", w.logs.String())
+	auditFiles, err := filepath.Glob(filepath.Join(w.dataDir, "events", "*.jsonl"))
+	if err != nil || len(auditFiles) == 0 {
+		t.Fatalf("no audit files: %v", err)
+	}
+	for _, path := range auditFiles {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		noValues(t, "audit file", string(body))
+	}
+	for _, query := range []string{"alarms=1", "kind=stray"} {
+		code, page := w.get("/events?project=studio&box=box-1&host=uploads.example.com&secret=SEARCH_KEY&" + query)
+		if code != 200 || !strings.Contains(page, "GET uploads.example.com") || strings.Contains(page, "PUT uploads.example.com") ||
+			strings.Contains(page, "DELETE uploads.example.com") || !strings.Contains(page, "Stray hosts") {
+			t.Errorf("events did not apply %s with the other filters", query)
+		}
+	}
+}
+
+func TestAmbientAdminAPIRequiresJSON(t *testing.T) {
+	w := newWebAdmin(t, false)
+	for mediaType, status := range map[string]int{"text/plain": http.StatusUnsupportedMediaType, "application/json; charset=utf-8": http.StatusOK} {
+		r, _ := http.NewRequest("POST", w.ts.URL+"/v1/admin/nodes", strings.NewReader(`{"id":"edge-test"}`))
+		r.Header.Set("Tailscale-User-Login", login)
+		r.Header.Set("Content-Type", mediaType)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != status {
+			t.Errorf("%s: got HTTP %d, want %d", mediaType, resp.StatusCode, status)
+		}
+	}
+}
+
 func TestWebAdminAuthAndCSRF(t *testing.T) {
 	w := newWebAdmin(t, true)
 	w.bootstrap()
+	for _, path := range []string{"/", "/events", "/nodes", "/admin/secrets", "/admin/secrets/new", "/admin/folders"} {
+		r, _ := http.NewRequest("GET", w.ts.URL+path, nil)
+		r.Header.Set("Tailscale-User-Login", login)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		csp := resp.Header.Get("Content-Security-Policy")
+		if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-store" ||
+			!strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "unsafe-inline") {
+			t.Errorf("%s: insecure response or unexpected status (%d)", path, resp.StatusCode)
+		}
+	}
 	form := func() url.Values {
 		return url.Values{"name": {"GH_TOKEN"}, "value": {valueA}, "mode": {"set"}}
 	}
@@ -209,6 +346,7 @@ func TestWebAdminAuthAndCSRF(t *testing.T) {
 	}{
 		"no login":          {form(), map[string]string{"Tailscale-User-Login": ""}},
 		"unknown login":     {form(), map[string]string{"Tailscale-User-Login": "mallory@example.com"}},
+		"different user":    {form(), map[string]string{"Tailscale-User-Login": "second@example.com"}},
 		"cross-site":        {form(), map[string]string{"Sec-Fetch-Site": "cross-site"}},
 		"no fetch metadata": {form(), map[string]string{"Sec-Fetch-Site": ""}},
 		"foreign origin":    {form(), map[string]string{"Sec-Fetch-Site": "", "Origin": "https://evil.example.com"}},
@@ -239,10 +377,12 @@ func TestWebAdminSecrets(t *testing.T) {
 	w.bootstrap()
 	v0 := w.bundle().Version
 
-	// Add: explicit policy.
+	w.do("/admin/project", url.Values{"name": {"billing"}})
+	v0++
+	// Add: explicit policy and a grant in one signed bundle update.
 	msg := w.do("/admin/secret", url.Values{"name": {"BILLING_KEY"}, "value": {valueA}, "mode": {"set"},
 		"hosts": {"api.billing.example.com, *.billing.example.com"}, "prefix": {"sk_live_"},
-		"base_url": {"https://api.billing.example.com"}, "methods": {"get,post"}})
+		"base_url": {"https://api.billing.example.com"}, "methods": {"get", "post"}, "folder": {"billing"}})
 	if !strings.Contains(msg, "sk_live_gwph_BILLING_KEY") {
 		t.Errorf("flash = %q", msg)
 	}
@@ -253,6 +393,9 @@ func TestWebAdminSecrets(t *testing.T) {
 
 	b := w.bundle()
 	sec := b.Secret("BILLING_KEY")
+	if got := strings.Join(b.Project("billing").Secrets, ","); got != "BILLING_KEY" {
+		t.Fatalf("add + grant did not grant BILLING_KEY: %q", got)
+	}
 	if b.Version != v0+3 || sec == nil || sec.Version != 1 || sec.Prefix != "sk_live_" || sec.BaseURL != "https://api.billing.example.com" ||
 		strings.Join(sec.Hosts, ",") != "api.billing.example.com,*.billing.example.com" || strings.Join(sec.Methods, ",") != "GET,POST" {
 		t.Fatalf("bundle v%d secret = %+v", b.Version, sec)
@@ -284,6 +427,8 @@ func TestWebAdminSecrets(t *testing.T) {
 
 	// Bad input never touches the bundle.
 	for name, form := range map[string]url.Values{
+		"unknown folder":       {"name": {"X_KEY"}, "value": {valueA}, "hosts": {"api.example.com"}, "folder": {"billing", "missing"}},
+		"duplicate add":        {"name": {"BILLING_KEY"}, "value": {valueA}, "mode": {"new"}, "hosts": {"api.example.com"}},
 		"placeholder as value": {"name": {"X_KEY"}, "value": {"gw_ph_X_KEY"}, "hosts": {"api.example.com"}},
 		"short value":          {"name": {"X_KEY"}, "value": {"short"}, "hosts": {"api.example.com"}},
 		"no hosts":             {"name": {"X_KEY"}, "value": {valueA}},
@@ -310,8 +455,23 @@ func TestWebAdminSecrets(t *testing.T) {
 	if strings.Contains(page, gw.B64.EncodeToString(sec.Sealed[testkit.NodeID])) {
 		t.Error("admin page renders ciphertext")
 	}
-	if !strings.Contains(page, `type=password`) || !strings.Contains(page, `id=toggle`) {
-		t.Error("value field lacks the hidden-by-default input with a show/hide toggle")
+	for _, path := range []string{"/admin/secrets/new", "/admin/secrets/rotate?name=BILLING_KEY"} {
+		code, form := w.get(path)
+		if code != 200 || !strings.Contains(form, `type="password"`) || !strings.Contains(form, "Show value") {
+			t.Errorf("%s: missing write-only input with show/hide toggle", path)
+		}
+		noValues(t, path, form)
+	}
+	if code, _ := w.get("/admin/secrets/rotate?name=NOPE_KEY"); code != 404 {
+		t.Errorf("rotate unknown secret: %d, want 404", code)
+	}
+	for path, exclude := range map[string]string{
+		"/admin/secrets?q=api.billing&folder=billing&state=active": "GH_TOKEN",
+		"/admin/secrets?canary=1":                                  "BILLING_KEY",
+	} {
+		if code, page := w.get(path); code != 200 || strings.Contains(page, "/admin/secrets/rotate?name="+exclude) {
+			t.Errorf("%s includes excluded secret %s (HTTP %d)", path, exclude, code)
+		}
 	}
 
 	// Delete removes the secret and its grants.
@@ -352,23 +512,25 @@ func TestWebAdminFoldersAndMint(t *testing.T) {
 
 	w.do("/admin/project", url.Values{"name": {"provider-a"}})
 	w.do("/admin/grants", url.Values{"project": {"provider-a"}, "secret": {"GH_TOKEN", "SEARCH_KEY", "DECOY_KEY"}})
-	w.do("/admin/project", url.Values{"name": {"provider-b"}, "clone": {"provider-a"}})
-	w.do("/admin/grants", url.Values{"project": {"provider-b"}, "secret": {"SEARCH_KEY"}}) // ungrant two
+	w.do("/admin/project-clone", url.Values{"name": {"provider-a"}})
+	if got := w.bundle().Project("provider-a-copy"); got == nil || strings.Join(got.Secrets, ",") != "DECOY_KEY,GH_TOKEN,SEARCH_KEY" {
+		t.Fatalf("one-click clone did not copy grants: %+v", got)
+	}
+	w.do("/admin/grants", url.Values{"project": {"provider-a-copy"}, "secret": {"SEARCH_KEY"}}) // ungrant two
 	b := w.bundle()
 	if got := strings.Join(b.Project("provider-a").Secrets, ","); got != "DECOY_KEY,GH_TOKEN,SEARCH_KEY" {
 		t.Errorf("provider-a grants = %s", got)
 	}
-	if got := strings.Join(b.Project("provider-b").Secrets, ","); got != "SEARCH_KEY" {
-		t.Errorf("provider-b grants after clone + ungrant = %s", got)
+	if got := strings.Join(b.Project("provider-a-copy").Secrets, ","); got != "SEARCH_KEY" {
+		t.Errorf("clone grants after ungrant = %s", got)
 	}
 	if len(b.Secrets) != 3 {
 		t.Errorf("cloning duplicated secrets: %d", len(b.Secrets))
 	}
-	// The matrix shows ticks matching the grants.
-	_, page := w.get("/admin")
-	if !strings.Contains(page, `aria-label="grant SEARCH_KEY to provider-b" checked`) ||
-		strings.Contains(page, `aria-label="grant GH_TOKEN to provider-b" checked`) {
-		t.Error("grant matrix does not reflect the bundle")
+	// The per-folder editor shows ticks matching the grants.
+	_, page := w.get("/admin/folders?folder=provider-a-copy")
+	if !strings.Contains(page, `value="SEARCH_KEY" checked`) || strings.Contains(page, `value="GH_TOKEN" checked`) {
+		t.Error("folder editor does not reflect the bundle")
 	}
 	// Bad folder edits fail without changing anything.
 	for name, c := range map[string][2]any{
@@ -415,6 +577,9 @@ func TestWebAdminFoldersAndMint(t *testing.T) {
 	if err != nil || c.Project != "provider-a" || c.Box != "box-1" || c.Expires-c.IssuedAt != 8*3600 {
 		t.Fatalf("minted token: %+v %v", c, err)
 	}
+	if !strings.Contains(html, c.ID) {
+		t.Error("mint page does not identify the token to revoke")
+	}
 	// It is never stored or logged, and the dashboard shows only its id.
 	if strings.Contains(w.logs.String(), tok[1]) {
 		t.Error("token logged")
@@ -425,8 +590,13 @@ func TestWebAdminFoldersAndMint(t *testing.T) {
 		}
 		return nil
 	})
-	if _, dash := w.get("/"); !strings.Contains(dash, c.ID) || strings.Contains(dash, tok[1]) {
-		t.Error("dashboard should list the token id, never the token")
+	for _, action := range []string{"revoke", "restore"} {
+		w.do("/ui/"+action, url.Values{"kind": {"token"}, "value": {c.ID}, "from": {"folders"}, "folder": {"provider-a"}})
+		if _, page := w.get("/admin/folders?folder=provider-a"); !strings.Contains(page, c.ID) || strings.Contains(page, tok[1]) {
+			t.Error("folder should list the token id, never the token")
+		} else if strings.Contains(page, `>Revoked</span>`) != (action == "revoke") {
+			t.Errorf("folder token state after %s is incorrect", action)
+		}
 	}
 
 	// Deleting a folder kills its tokens.
@@ -435,6 +605,20 @@ func TestWebAdminFoldersAndMint(t *testing.T) {
 	st = engine.NewState(w.bundle(), nil, testkit.NodeID, w.k.NodePub, w.k.NodePriv)
 	if _, err := st.Authenticate(tok[1], time.Now()); err == nil {
 		t.Error("token still valid after its folder was deleted")
+	}
+
+	// An automatic clone must not resurrect tokens from a deleted clone.
+	oldToken, _, err := w.srv.Mint(cp.MintRequest{Project: "provider-a-copy", Box: "old-worker"}, login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.do("/admin/project-delete", url.Values{"name": {"provider-a-copy"}})
+	w.do("/admin/project", url.Values{"name": {"provider-a"}})
+	w.do("/admin/project-clone", url.Values{"name": {"provider-a"}})
+	b = w.bundle()
+	st = engine.NewState(b, nil, testkit.NodeID, w.k.NodePub, w.k.NodePriv)
+	if _, err := st.Authenticate(oldToken, time.Now()); err == nil || b.Project("provider-a-copy-2") == nil {
+		t.Error("clone must use a fresh folder name and leave old tokens invalid")
 	}
 }
 

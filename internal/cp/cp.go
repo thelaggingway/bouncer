@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -179,6 +180,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/admin/events", s.admin(s.getEvents))
 
 	mux.HandleFunc("GET /{$}", s.admin(s.dashboard))
+	mux.HandleFunc("GET /events", s.admin(s.eventsPage))
+	mux.HandleFunc("GET /nodes", s.admin(s.nodesPage))
+	mux.HandleFunc("GET /ui/app.css", uiAsset("app.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /ui/app.js", uiAsset("app.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("POST /ui/{action}", s.admin(s.uiAction))
 	s.adminRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
@@ -225,10 +230,13 @@ func (s *Server) node(h http.HandlerFunc) http.HandlerFunc {
 // `tailscale serve` connects from; anyone else could forge it.
 func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		id := ""
+		viaBearer := false
 		if t := bearer(r); t != "" && s.cfg.AdminToken != "" &&
 			subtle.ConstantTimeCompare([]byte(t), []byte(s.cfg.AdminToken)) == 1 {
 			id = "admin-token"
+			viaBearer = true
 		} else if login := strings.ToLower(strings.TrimSpace(r.Header.Get("Tailscale-User-Login"))); login != "" &&
 			loopback(r.RemoteAddr) && slices.Contains(s.cfg.AllowedLogins, login) {
 			id = login
@@ -237,14 +245,16 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "not allowed", http.StatusForbidden)
 			return
 		}
-		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/ui/") {
-			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-				http.Error(w, "cross-site request refused", http.StatusForbidden)
+		// Tailscale login is ambient in a browser. Require a content type
+		// that cross-origin HTML forms cannot send to the JSON write API.
+		if !viaBearer && (r.Method == http.MethodPost || r.Method == http.MethodPut) && strings.HasPrefix(r.URL.Path, "/v1/admin/") {
+			if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
+				http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 				return
 			}
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		h(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, id)))
+		ctx := context.WithValue(r.Context(), ctxKey{}, id)
+		h(w, r.WithContext(context.WithValue(ctx, adminBearerKey{}, viaBearer)))
 	}
 }
 
@@ -324,6 +334,7 @@ func (s *Server) postNodeEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range batch {
 		batch[i].Node = who(r) // a node may only speak for itself
+		cleanAuditEvent(&batch[i])
 	}
 	if err := s.events.add(batch); err != nil {
 		s.cfg.Log.Warn("event log write failed", "err", err)
@@ -331,7 +342,7 @@ func (s *Server) postNodeEvents(w http.ResponseWriter, r *http.Request) {
 	for _, e := range batch {
 		if e.Alarm() {
 			s.cfg.Log.Warn("alarm", "node", e.Node, "kind", e.Kind, "project", e.Project, "box", e.Box,
-				"host", e.Host, "stray", e.Stray, "note", e.Note)
+				"host", e.Host, "stray", e.Stray, "secrets", e.Secrets)
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -437,11 +448,15 @@ type MintRequest struct {
 
 // Mint signs a token for a project's box, within the control key's limits.
 func (s *Server) Mint(req MintRequest, by string) (string, TokenRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.mintLocked(req, by)
+}
+
+func (s *Server) mintLocked(req MintRequest, by string) (string, TokenRecord, error) {
 	if req.TTLSeconds == 0 {
 		req.TTLSeconds = 86400
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	switch {
 	case s.bundle == nil:
 		return "", TokenRecord{}, errors.New("no bundle yet")
@@ -572,6 +587,10 @@ type NodeStatus struct {
 func (s *Server) Status() (version int64, nodes []NodeStatus) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.statusLocked()
+}
+
+func (s *Server) statusLocked() (version int64, nodes []NodeStatus) {
 	if s.bundle == nil {
 		return 0, nil
 	}

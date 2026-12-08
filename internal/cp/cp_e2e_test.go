@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,8 +144,16 @@ func TestFullPath(t *testing.T) {
 	// Instant revocation: measure how long until the node enforces it.
 	var recs []cp.TokenRecord
 	getJSON(t, s.cp.URL+"/v1/admin/tokens", &recs)
+	web := &webAdmin{t: t, ts: s.cp}
+	web.get("/")
+	form := url.Values{"kind": {"token"}, "value": {recs[0].ID}}
+	resp = web.post("/ui/revoke", form, map[string]string{"Sec-Fetch-Site": "cross-site"})
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatal("cross-site kill switch POST accepted")
+	}
 	start := time.Now()
-	s.gwctl(t, "", "token", "revoke", recs[0].ID)
+	web.do("/ui/revoke", form)
 	waitFor(t, "node enforces revocation", func() bool {
 		_, err := node.State().Authenticate(token, time.Now())
 		return err != nil
@@ -178,15 +187,11 @@ func TestFullPath(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
-	// The kill switch: a cross-site POST is refused, a same-origin one works.
-	form := strings.NewReader("kind=project&value=default")
-	r, _ := http.NewRequest("POST", s.cp.URL+"/ui/revoke", form)
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Tailscale-User-Login", "admin@example.com")
-	r.Header.Set("Sec-Fetch-Site", "cross-site")
-	if resp, _ := http.DefaultClient.Do(r); resp.StatusCode != 403 {
-		t.Error("cross-site kill switch POST accepted")
-	}
+	web.do("/ui/restore", form)
+	waitFor(t, "node sees restore", func() bool {
+		_, err := node.State().Authenticate(token, time.Now())
+		return err == nil
+	})
 }
 
 // TestControlPlaneCannotForge checks the split of trust: the control plane

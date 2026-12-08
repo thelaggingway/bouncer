@@ -39,7 +39,7 @@ If a sandbox, or the provider hosting it, is breached, the attacker gets placeho
 - **Split trust.** The admin key that defines secrets and grants stays offline. The control plane stores only ciphertext and can mint tokens only within limits the admin set. Nodes refuse unsigned or older bundles. An opt-in [web admin mode](#web-admin-mode-opt-in---admin-key) trades some of this separation for managing secrets, folders and tokens from a browser.
 - **Instant revocation.** Revoke a token, box, project or secret. It long-polls to every node, which also cuts that box's open connections. In tests it takes about 10 ms.
 - **Keeps serving during outages.** Nodes enforce the last verified state from an encrypted local cache while the control plane is down.
-- **Metadata-only audit.** Events record host, method, path without query, status, latency and secret names. They never record values, tokens, bodies or query strings. Prometheus `/metrics` included.
+- **Metadata-only audit.** The control plane records host, method, status, latency and secret names. It discards request paths and free-form notes, which can carry credentials. Prometheus `/metrics` included.
 - **Small and boring.** Go standard library plus `golang.org/x/crypto` and `x/term`. HTTP/2 on both legs.
 
 ## MITM mode vs reverse mode
@@ -132,9 +132,24 @@ deploy/            hardened systemd units, sysctl, Caddyfile, box-side gw-env, l
 phase1/            bouncer_mitm: the same rules as a single-node mitmproxy add-on (see phase1/README.md)
 ```
 
-## Web admin mode (opt-in `--admin-key`)
+## Web console
 
-By default the admin key never leaves the admin's machine, and the dashboard can only read, revoke and kill. If you run a single-owner gateway on a private network and want to manage secrets from a phone or another machine, you can give `gwcp` the admin key instead:
+The console uses a sidebar on desktop and a fold-down menu on narrow screens. Its Light/Dark switch starts with your system preference and remembers your choice on that browser. `gwcp` embeds the pages and assets in its binary and loads nothing from a CDN.
+
+| Page | Use it to |
+|---|---|
+| Overview (`/`) | See 24-hour calls and alarms, latency by host, polling nodes, live box tokens, and the current bundle. Kill or restore access by project, box, secret, or token. |
+| Events (`/events`) | Filter recent audit events by project, box, secret, host, or kind, or show only alarms. Stray hosts show where a box sent a placeholder outside its allowlist. |
+| Nodes (`/nodes`) | Inspect pinned public keys, proxy and reverse URLs, polling status, bundle adoption, and secrets that still need to be sealed for a node. |
+
+<p>
+<img src="docs/screenshots/dashboard.png" alt="Light mode: gateway overview, node health, host latency, and kill switches" width="49%">
+<img src="docs/screenshots/events.png" alt="Dark mode: filtered alarms with stray hosts highlighted" width="49%">
+</p>
+
+### Web admin mode (opt-in `--admin-key`)
+
+By default the admin key stays on the admin's machine. If you run a single-owner gateway on a private network and want to manage secrets and folders from a browser, you can give `gwcp` the admin key instead:
 
 ```ini
 # deploy/systemd/gwcp.service
@@ -143,22 +158,26 @@ ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/boun
     --admin-key ${CREDENTIALS_DIRECTORY}/admin.key
 ```
 
-`/admin` then adds:
+`/admin` redirects to `/admin/secrets` and enables these pages:
 
-- **Secrets:** a list with each secret's hosts, base URL, placeholder, methods, canary flag and last rotation. Add or rotate a secret with a value field that has a show/hide toggle; on save the value is sealed to every enrolled node, the bundle is re-signed with a bumped version, and nodes pick it up within a second. A saved value is never shown again, logged, or returned by any API. Delete asks for confirmation.
-- **Folders:** a folder is a project. Create, delete, or clone one (copying another folder's grants), and tick secrets in a grant matrix. A secret is stored once however many folders use it.
-- **Tokens:** mint a box token for a folder, box name and TTL. The result page shows the token once, with a ready-to-copy env block (`GW_PROJECT`, `GW_TOKEN`, `GW_PROXY_NODES`, `GW_REVERSE_NODES`, placeholders). The token is not stored.
+- **Secrets** (`/admin/secrets`): search by name, placeholder, or host, and filter by folder, state, canary, or missing sealed copies. Copy a placeholder or reverse URL, check grants and recent usage, and kill, restore, or delete a secret.
+- **Add or rotate** (`/admin/secrets/new`, `/admin/secrets/rotate?name=…`): enter a write-only value. On add, choose the policy and folder grants in one signed update. Rotation replaces the value and seals it to every enrolled node while keeping the placeholder, policy, and grants.
+- **Folders** (`/admin/folders`): create, delete, or clone a folder's grants, then choose which secrets it can access. Mint a token for a box and TTL, copy its one-time environment and reverse-mode setup command, and revoke or restore unexpired tokens. The console keeps the token ID and metadata, never the token itself.
 
 <p>
-<img src="docs/screenshots/secrets.png" alt="Secrets list and the add or rotate form, value shown while typing" width="49%">
-<img src="docs/screenshots/folders.png" alt="Folder grant matrix with clone" width="49%">
-<img src="docs/screenshots/mint.png" alt="One-time token page with its env block" width="49%">
-<img src="docs/screenshots/dashboard.png" alt="Dashboard: stats, nodes, kill switches, tokens and metadata-only events" width="49%">
+<img src="docs/screenshots/secrets.png" alt="Dark secrets directory with filters and copyable reverse URLs" width="49%">
+<img src="docs/screenshots/folders.png" alt="Light folder grant editor, mint form, and token list" width="49%">
+<img src="docs/screenshots/add.png" alt="Light add secret form with host and method policy and folder grants" width="49%">
+<img src="docs/screenshots/rotate.png" alt="Dark rotation page with an empty value and unchanged policy" width="49%">
+<img src="docs/screenshots/mint.png" alt="One-time token result with redacted token and copyable environment" width="49%">
+<img src="docs/screenshots/nodes.png" alt="Dark node inspector with bundle and sealing coverage" width="49%">
 </p>
 
-Screenshots come from a disposable deployment with synthetic secrets; the token on the mint page is redacted.
+[Mobile secrets](docs/screenshots/mobile.png) · [Mobile navigation](docs/screenshots/mobile-menu.png)
 
-Access uses the same gate as the dashboard: loopback plus a `Tailscale-User-Login` in `--logins`, or the `--admin-token` bearer. Browser POSTs also need a per-user CSRF token and a same-origin `Sec-Fetch-Site` or `Origin`. `gwcp` refuses to start if the key doesn't match `--admin-pub`. Without `--admin-key`, every `/admin` route returns 404 and `gwcp` behaves exactly as in offline-key mode.
+Screenshots come from a disposable `gwcp` and `gwd` demo with synthetic data. The mint screenshot redacts the token in both places it appears. The mobile screenshots use a narrow Chromium viewport.
+
+All console pages use the same gate: loopback plus a `Tailscale-User-Login` in `--logins`, or the `--admin-token` bearer. Browser form POSTs, including kill switches, also need a per-user CSRF token and a same-origin `Sec-Fetch-Site` or `Origin`. `gwcp` refuses to start if the key doesn't match `--admin-pub`. Without `--admin-key`, every `/admin` route returns 404; Overview, Events, Nodes, and kill switches still work.
 
 Node enrollment stays in `gwctl` (`gwctl node add`), so node keys never come from a browser. `gwctl` keeps working alongside the web admin; both sign with the same admin key, and gwctl accepts bundles the web admin signed since its last run.
 

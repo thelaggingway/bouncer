@@ -1,0 +1,41 @@
+{{define "folders"}}{{template "head" .}}{{$d := .Data}}
+<div class="intro"><div><p class="eyebrow">03 / Workspace</p><h1>Folders</h1><p>A folder defines which secrets its boxes can use.</p></div></div>
+{{if not $d.Ready}}{{template "init" .}}{{else}}
+<div class="folder-grid">
+  <section class="panel folder-picker"><div class="panel-head"><div><h2>Projects</h2><p>{{len $d.Projects}} folders</p></div></div>
+    <div class="folder-list">{{range $d.Projects}}<a href="/admin/folders?folder={{.Name}}"{{if and $d.Folder (eq .Name $d.Folder.Name)}} aria-current="page"{{end}}><strong>{{.Name}}</strong><small>{{len .Secrets}} grants</small></a>{{else}}<p class="empty">No folders yet.</p>{{end}}</div>
+    <form class="form-body" method="post" action="/admin/project"><input type="hidden" name=csrf value="{{.CSRF}}"><label class="field">New folder name <input name="name" required pattern="[a-z0-9][a-z0-9._\-]{0,62}" placeholder="studio" spellcheck="false"></label><button class="primary">Create folder</button></form>
+  </section>
+  {{if $d.Folder}}{{$p := $d.Folder}}<div class="folder-detail">
+    <section class="panel"><div class="panel-head"><div><h2><code>{{$p.Name}}</code></h2><p>{{len $p.Secrets}} grants · {{len $d.Tokens}} unexpired box tokens</p></div><div class="row">
+      <form method="post" action="/admin/project-clone"><input type="hidden" name=csrf value="{{$.CSRF}}"><input type="hidden" name="name" value="{{$p.Name}}"><button class="small" title="Copy grants into a new folder; tokens stay here">Clone folder</button></form>
+      <form method="post" action="/admin/project-delete" data-confirm="Delete {{$p.Name}}? Its box tokens will stop working."><input type="hidden" name=csrf value="{{$.CSRF}}"><input type="hidden" name="name" value="{{$p.Name}}"><button class="small danger" disabled>Delete</button></form>
+    </div></div>
+    <form class="form-body" method="post" action="/admin/grants"><input type="hidden" name=csrf value="{{.CSRF}}"><input type="hidden" name="project" value="{{$p.Name}}">
+      <fieldset><legend>Secret grants</legend><div class="row">{{range $d.Names}}<label class="check chip"><input type="checkbox" name="secret" value="{{.}}"{{if has $p.Secrets .}} checked{{end}}> <code>{{.}}</code></label>{{else}}<a href="/admin/secrets/new">Add the first secret ↗</a>{{end}}</div></fieldset>
+      {{if $d.Names}}<div class="row form-actions"><button>Save grants</button><a href="/admin/secrets?folder={{$p.Name}}">View granted secrets ↗</a></div>{{end}}
+    </form></section>
+    <section class="panel"><div class="panel-head"><div><h2>Mint a box token</h2><p>The new token can access only this folder. You’ll see it once.</p></div><span class="pill">Scoped access</span></div>
+      {{if $d.DefaultTTL}}<form class="form-body mint-form" method="post" action="/admin/mint"><input type="hidden" name=csrf value="{{.CSRF}}"><input type="hidden" name="project" value="{{$p.Name}}">
+      <label class="field">Box name <input name="box" required pattern="[a-z0-9][a-z0-9._\-]{0,62}" placeholder="worker-01" spellcheck="false"></label>
+      <label class="field">TTL (max {{$d.MaxTTL}}) <input name="ttl" required value="{{$d.DefaultTTL}}" spellcheck="false"></label><button class="primary">Mint token</button></form>
+      {{else}}<p class="empty">This control key cannot mint for this folder. Check its grants and TTL settings with <code>gwctl</code>.</p>{{end}}
+    </section>
+    <section class="panel"><div class="panel-head"><div><h2>Box tokens</h2><p>Revoke or restore unexpired tokens for this folder.</p></div></div>{{template "token-rows" (args .CSRF $d.Tokens $p.Name)}}</section>
+  </div>{{else}}<p class="panel empty">Select or create a folder to manage grants and tokens.</p>{{end}}
+</div>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "minted"}}{{template "head" .}}{{$d := .Data}}
+<a class="back" href="/admin/folders?folder={{$d.Rec.Project}}">← Back to folder</a>
+<div class="intro"><div><p class="eyebrow">03 / Box token</p><h1>Token minted</h1><p><code>{{$d.Rec.Project}} / {{$d.Rec.Box}}</code> · Expires {{date $d.Rec.Expires}}</p></div></div>
+<div class="mint-result">
+  <p class="notice warning"><strong>Copy it now.</strong> The token appears only in this response. In the folder, revoke it by ID: <code>{{$d.Rec.ID}}</code>.</p>
+  <section class="panel"><div class="panel-head"><div><h2>Box credentials</h2><p>Share only with the intended box.</p></div><span class="pill warning">One-time view</span></div><div class="form-body">
+    <p class="caption">GW_TOKEN</p><div class="copy-line"><code id="box-token" data-one-time>{{$d.Token}}</code><button type="button" class="small" data-copy="box-token" hidden>Copy token</button></div>
+    <p class="caption section-gap">Box environment</p><pre id="env" data-one-time>{{$d.Env}}</pre><button type="button" data-copy="env" hidden>Copy env block</button>
+  </div></section>
+  <section class="panel"><div class="panel-head"><div><h2>Use reverse mode</h2><p>Load the box environment, then run this with <code>gw-env</code> installed. No gateway CA is needed for reverse mode.</p></div></div><div class="form-body"><div class="copy-line"><code id="usage">eval "$(gw-env print)"</code><button type="button" class="small" data-copy="usage" hidden>Copy command</button></div></div></section>
+  <a class="button primary" href="/admin/folders?folder={{$d.Rec.Project}}">Done</a>
+</div>
+{{template "foot" .}}{{end}}
