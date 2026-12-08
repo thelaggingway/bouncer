@@ -37,6 +37,7 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/secrets", s.admin(s.secretsPage))
 	mux.HandleFunc("GET /admin/secrets/new", s.admin(s.secretForm))
 	mux.HandleFunc("GET /admin/secrets/rotate", s.admin(s.secretForm))
+	mux.HandleFunc("GET /admin/secrets/edit", s.admin(s.secretForm))
 	mux.HandleFunc("GET /admin/folders", s.admin(s.foldersPage))
 	mux.HandleFunc("POST /admin/{action}", s.admin(s.adminAction))
 }
@@ -164,6 +165,29 @@ func (s *Server) adminAction(w http.ResponseWriter, r *http.Request) {
 		}
 		msg = fmt.Sprintf("%s %s (v%d). Boxes use %s.", name, verb, sec.Version, sec.Placeholder())
 		s.cfg.Log.Info("secret set via web admin", "secret", name, "version", sec.Version, "by", who(r))
+	case "secret-policy":
+		name := strings.TrimSpace(f("name"))
+		pol := bundle.Policy{Hosts: fields(strings.ToLower(f("hosts"))), Methods: fields(strings.ToUpper(strings.Join(r.PostForm["methods"], ",")))}
+		prefix, base, canary := strings.TrimSpace(f("prefix")), strings.TrimSpace(f("base_url")), f("canary") == "on"
+		pol.Prefix, pol.BaseURL, pol.Canary = &prefix, &base, &canary
+		if pol.Methods == nil {
+			pol.Methods = []string{}
+		}
+		var sec *gw.Secret
+		err = s.Edit(func(b *gw.Bundle) error {
+			var e error
+			sec, e = bundle.UpdateSecretPolicy(b, name, pol)
+			return e
+		})
+		if err != nil {
+			if gw.NameRE.MatchString(name) {
+				path = "/admin/secrets/edit"
+				query.Set("name", name)
+			}
+			break
+		}
+		msg = fmt.Sprintf("%s policy updated. Boxes use %s.", name, sec.Placeholder())
+		s.cfg.Log.Info("secret policy updated via web admin", "secret", name, "by", who(r))
 	case "secret-delete":
 		name := f("name")
 		err = s.Edit(func(b *gw.Bundle) error { return bundle.DeleteSecret(b, name) })

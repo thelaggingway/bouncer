@@ -148,11 +148,17 @@ func (s *Server) secretsPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) secretForm(w http.ResponseWriter, r *http.Request) {
 	data := struct {
-		Rotate, HasNodes bool
-		Secret           gw.Secret
-		Projects         []gw.Project
-		Folders, Methods []string
-	}{Rotate: r.URL.Path == "/admin/secrets/rotate", Methods: []string{"GET", "POST", "PUT", "PATCH", "DELETE"}}
+		Rotate, Edit, HasNodes bool
+		Secret                 gw.Secret
+		Projects               []gw.Project
+		Folders, Methods       []string
+		MethodSet              map[string]bool
+	}{
+		Rotate:    r.URL.Path == "/admin/secrets/rotate",
+		Edit:      r.URL.Path == "/admin/secrets/edit",
+		Methods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
+		MethodSet: map[string]bool{},
+	}
 	s.mu.Lock()
 	b := s.bundle
 	s.mu.Unlock()
@@ -160,7 +166,7 @@ func (s *Server) secretForm(w http.ResponseWriter, r *http.Request) {
 		data.HasNodes, data.Projects = len(b.Nodes) != 0, b.Projects
 	}
 	title := "Add secret"
-	if data.Rotate {
+	if data.Rotate || data.Edit {
 		name := r.URL.Query().Get("name")
 		if b == nil || b.Secret(name) == nil {
 			http.NotFound(w, r)
@@ -168,12 +174,19 @@ func (s *Server) secretForm(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Secret = *b.Secret(name)
 		data.Secret.Sealed = nil
+		for _, m := range data.Secret.Methods {
+			data.MethodSet[m] = true
+		}
 		for _, p := range b.Projects {
 			if slices.Contains(p.Secrets, name) {
 				data.Folders = append(data.Folders, p.Name)
 			}
 		}
-		title = "Rotate secret"
+		if data.Rotate {
+			title = "Rotate secret"
+		} else {
+			title = "Edit policy"
+		}
 	}
 	s.render(w, r, "secret-form", title, data)
 }

@@ -107,6 +107,37 @@ func SetSecret(b *gw.Bundle, name, value string, pol Policy, rotateOnly bool, no
 	return b.Secret(name), nil
 }
 
+// UpdateSecretPolicy updates a secret's routing/injection policy (hosts, base URL,
+// prefix, methods, canary) without touching its sealed ciphertext or requiring the
+// plaintext value to be re-entered.
+func UpdateSecretPolicy(b *gw.Bundle, name string, pol Policy) (*gw.Secret, error) {
+	existing := b.Secret(name)
+	if existing == nil {
+		return nil, fmt.Errorf("unknown secret %q", name)
+	}
+	sec := *existing
+	sec.Hosts = pol.Hosts
+	if pol.Prefix != nil {
+		sec.Prefix = *pol.Prefix
+	}
+	if pol.BaseURL != nil {
+		sec.BaseURL = *pol.BaseURL
+	}
+	if pol.Methods != nil {
+		sec.Methods = pol.Methods
+	}
+	if pol.Canary != nil {
+		sec.Canary = *pol.Canary
+	}
+	if err := checkPolicy(sec); err != nil {
+		return nil, err
+	}
+	b.Secrets = slices.DeleteFunc(b.Secrets, func(s gw.Secret) bool { return s.Name == name })
+	b.Secrets = append(b.Secrets, sec)
+	slices.SortFunc(b.Secrets, func(x, y gw.Secret) int { return strings.Compare(x.Name, y.Name) })
+	return b.Secret(name), nil
+}
+
 func checkPolicy(s gw.Secret) error {
 	if len(s.Hosts) == 0 {
 		return fmt.Errorf("%s: hosts are required (where may the real value be sent?)", s.Name)
