@@ -390,3 +390,59 @@ func TestBasicEchoCannotLeak(t *testing.T) {
 		testkit.NoValues(t, mode+" echo", string(raw))
 	}
 }
+
+func TestBootstrapCAAndMITMInit(t *testing.T) {
+	w := newWorld(t)
+	// Publish a v2 bundle with public ProxyURL + ReverseURL on the node.
+	b := w.Bundle(2)
+	b.Nodes[0].ProxyURL = "https://proxy.example.test:8443"
+	b.Nodes[0].ReverseURL = "https://bouncer.example.test"
+	if err := w.node.ApplyBundle(w.Sign(b)); err != nil {
+		t.Fatal(err)
+	}
+	rev := httptest.NewServer(w.node.Handler())
+	t.Cleanup(rev.Close)
+
+	// Unauthenticated /ca.pem is refused.
+	resp, err := http.Get(rev.URL + "/t/badtoken/ca.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("bad token /ca.pem status = %d, want 401", resp.StatusCode)
+	}
+
+	// Authenticated /ca.pem returns a valid PEM cert.
+	resp, err = http.Get(rev.URL + "/t/" + w.token + "/ca.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	caBytes, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(caBytes), "BEGIN CERTIFICATE") {
+		t.Fatalf("/ca.pem status = %d, body = %q", resp.StatusCode, string(caBytes))
+	}
+
+	// /init downloads ca.pem and exports HTTPS_PROXY, NO_PROXY, and CA vars.
+	resp, err = http.Get(rev.URL + "/t/" + w.token + "/init")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initScript, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	s := string(initScript)
+	for _, want := range []string{
+		"/ca.pem",
+		"export HTTPS_PROXY=\"https://" + testkit.ProjectMain + ":" + w.token + "@proxy.example.test:8443\"",
+		"export NO_PROXY=",
+		"bouncer.example.test",
+		"export SSL_CERT_FILE=\"$HOME/.bouncer-ca-bundle.pem\"",
+		"export NODE_EXTRA_CA_CERTS=\"$HOME/.bouncer-ca.pem\"",
+		"export NODE_USE_ENV_PROXY=1",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("/init missing %q:\n%s", want, s)
+		}
+	}
+}

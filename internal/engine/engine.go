@@ -89,7 +89,7 @@ func set(xs []string) map[string]bool {
 // Authenticate checks a box token: signature, control-key policy, expiry,
 // project existence and every kind of revocation.
 func (s *State) Authenticate(token string, now time.Time) (gw.Claims, error) {
-	c, err := gw.ParseToken(token, s.Bundle, now)
+	c, err := gw.ParseTokenWithExtensions(token, s.Bundle, s.Rev.Extensions, now)
 	switch {
 	case err != nil:
 		return c, err

@@ -190,14 +190,25 @@ func (n *Node) serveReverse(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "gateway has no configuration yet", http.StatusServiceUnavailable)
 		return
 	}
-	// /t/<token>/env, /t/<token>/init, or /t/<token>/p/<NAME>/<rest>
+	// /t/<token>/env, /t/<token>/init, /t/<token>/ca.pem, or /t/<token>/p/<NAME>/<rest>
 	rest := strings.TrimPrefix(r.URL.EscapedPath(), "/t/")
 	token, rest, _ := strings.Cut(rest, "/")
-	if (rest == "env" || rest == "init") && r.Method == http.MethodGet {
+	if (rest == "env" || rest == "init" || rest == "ca.pem") && r.Method == http.MethodGet {
 		c, err := st.Authenticate(token, start)
 		if err != nil {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			n.emit(gw.Event{Mode: "reverse", Kind: "auth", Method: r.Method, Path: "/" + rest, Status: 401, Note: err.Error()})
+			return
+		}
+		if rest == "ca.pem" {
+			if n.cfg.CA == nil {
+				http.Error(w, "CA not configured", http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/x-pem-file")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Write(n.cfg.CA.CertPEM())
+			n.emit(gw.Event{Mode: "reverse", Kind: "bootstrap", Project: c.Project, Box: c.Box, TokenID: c.ID, Method: r.Method, Path: "/ca.pem", Status: 200})
 			return
 		}
 		n.serveBootstrap(w, r, st, c, token, rest == "init")
@@ -240,12 +251,28 @@ func (n *Node) serveBootstrap(w http.ResponseWriter, r *http.Request, st *engine
 		return
 	}
 	revURL := ""
-	if node := st.Bundle.Node(n.cfg.NodeID); node != nil && node.ReverseURL != "" {
-		revURL = strings.TrimRight(node.ReverseURL, "/")
-	} else if r.Host != "" {
+	proxyURL := ""
+	if node := st.Bundle.Node(n.cfg.NodeID); node != nil {
+		if node.ReverseURL != "" {
+			revURL = strings.TrimRight(node.ReverseURL, "/")
+		}
+		if isPublicProxyURL(node.ProxyURL) {
+			proxyURL = strings.TrimRight(node.ProxyURL, "/")
+		}
+	}
+	if revURL == "" && r.Host != "" {
 		revURL = "https://" + r.Host
 	}
 	base := revURL + "/t/" + token + "/p"
+
+	var authProxyURL, noProxy string
+	if proxyURL != "" {
+		if u, err := url.Parse(proxyURL); err == nil {
+			u.User = url.UserPassword(c.Project, token)
+			authProxyURL = u.String()
+			noProxy = buildNoProxy(revURL, u.Hostname())
+		}
+	}
 
 	granted := map[string]bool{}
 	var exports strings.Builder
@@ -253,6 +280,22 @@ func (n *Node) serveBootstrap(w http.ResponseWriter, r *http.Request, st *engine
 	fmt.Fprintf(&exports, "export GW_PROJECT=%q\n", c.Project)
 	fmt.Fprintf(&exports, "export GW_TOKEN=%q\n", token)
 	fmt.Fprintf(&exports, "export GW_REVERSE_NODES=%q\n", revURL)
+	if authProxyURL != "" {
+		fmt.Fprintf(&exports, "export HTTPS_PROXY=%q\n", authProxyURL)
+		fmt.Fprintf(&exports, "export https_proxy=%q\n", authProxyURL)
+		fmt.Fprintf(&exports, "export NO_PROXY=%q\n", noProxy)
+		fmt.Fprintf(&exports, "export no_proxy=%q\n", noProxy)
+		exports.WriteString("export NODE_USE_ENV_PROXY=1\n")
+		exports.WriteString("if [ -f \"$HOME/.bouncer-ca-bundle.pem\" ]; then\n")
+		exports.WriteString("  export SSL_CERT_FILE=\"$HOME/.bouncer-ca-bundle.pem\"\n")
+		exports.WriteString("  export CURL_CA_BUNDLE=\"$HOME/.bouncer-ca-bundle.pem\"\n")
+		exports.WriteString("  export REQUESTS_CA_BUNDLE=\"$HOME/.bouncer-ca-bundle.pem\"\n")
+		exports.WriteString("  export GIT_SSL_CAINFO=\"$HOME/.bouncer-ca-bundle.pem\"\n")
+		exports.WriteString("fi\n")
+		exports.WriteString("if [ -f \"$HOME/.bouncer-ca.pem\" ]; then\n")
+		exports.WriteString("  export NODE_EXTRA_CA_CERTS=\"$HOME/.bouncer-ca.pem\"\n")
+		exports.WriteString("fi\n")
+	}
 	count := 0
 	for _, name := range p.Secrets {
 		sec := st.Bundle.Secret(name)
@@ -298,6 +341,20 @@ func (n *Node) serveBootstrap(w http.ResponseWriter, r *http.Request, st *engine
 
 	var script strings.Builder
 	script.WriteString("#!/usr/bin/env bash\nset -euo pipefail\numask 077\n")
+	if authProxyURL != "" && n.cfg.CA != nil {
+		fmt.Fprintf(&script, "curl -fsSL %q -o \"$HOME/.bouncer-ca.pem\"\n", revURL+"/t/"+token+"/ca.pem")
+		script.WriteString("chmod 644 \"$HOME/.bouncer-ca.pem\"\n")
+		script.WriteString("SYS_CA=''\n")
+		script.WriteString("for cand in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do\n")
+		script.WriteString("  if [ -r \"$cand\" ]; then SYS_CA=\"$cand\"; break; fi\n")
+		script.WriteString("done\n")
+		script.WriteString("if [ -n \"$SYS_CA\" ]; then\n")
+		script.WriteString("  cat \"$SYS_CA\" \"$HOME/.bouncer-ca.pem\" > \"$HOME/.bouncer-ca-bundle.pem\"\n")
+		script.WriteString("else\n")
+		script.WriteString("  cp \"$HOME/.bouncer-ca.pem\" \"$HOME/.bouncer-ca-bundle.pem\"\n")
+		script.WriteString("fi\n")
+		script.WriteString("chmod 644 \"$HOME/.bouncer-ca-bundle.pem\"\n")
+	}
 	script.WriteString("cat > \"$HOME/.bouncer.env\" <<'BOUNCER_ENV_EOF'\n")
 	script.WriteString(exports.String())
 	script.WriteString("BOUNCER_ENV_EOF\n")
@@ -422,3 +479,57 @@ func clip(s string, n int) string {
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
+
+func isPublicProxyURL(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+		return false
+	}
+	if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+		return false
+	}
+	return true
+}
+
+func buildNoProxy(revURL, proxyHost string) string {
+	hosts := []string{"localhost", "127.0.0.1", "::1"}
+	add := func(h string) {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if h == "" {
+			return
+		}
+		for _, existing := range hosts {
+			if existing == h {
+				return
+			}
+		}
+		hosts = append(hosts, h)
+	}
+	if u, err := url.Parse(revURL); err == nil {
+		add(u.Hostname())
+	}
+	add(proxyHost)
+	for _, bulk := range []string{
+		"objects.githubusercontent.com",
+		"codeload.github.com",
+		"cdn-lfs.huggingface.co",
+		"cdn-lfs-us-1.huggingface.co",
+		"cas-bridge.xethub.hf.co",
+		"cas-server.xethub.hf.co",
+		"transfer.xethub.hf.co",
+		"registry.npmjs.org",
+		"pypi.org",
+		"files.pythonhosted.org",
+		"proxy.golang.org",
+	} {
+		add(bulk)
+	}
+	return strings.Join(hosts, ",")
+}

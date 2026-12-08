@@ -109,22 +109,36 @@ func (s *Server) tokenRowsLocked(now time.Time, project string) []tokenRow {
 
 func (s *Server) uiAction(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
-	if action != "revoke" && action != "restore" {
+	if action != "revoke" && action != "restore" && action != "extend" {
 		http.NotFound(w, r)
 		return
 	}
 	if !s.parseAdminForm(w, r) {
 		return
 	}
-	req := RevokeRequest{Kind: r.PostFormValue("kind"), Value: r.PostFormValue("value")}
-	msg := fmt.Sprintf("%s %s restored.", req.Kind, req.Value)
-	if action == "revoke" {
-		msg = fmt.Sprintf("%s %s switched off.", req.Kind, req.Value)
-	}
-	if err := s.Revoke(req, action == "revoke"); err != nil {
-		msg = "Failed: " + err.Error()
+	var msg string
+	if action == "extend" {
+		id := r.PostFormValue("value")
+		add, err := time.ParseDuration(r.PostFormValue("add"))
+		if err != nil {
+			msg = "Failed: extension must be a duration like 1h, 4h, or 24h"
+		} else if rec, err := s.ExtendToken(id, add); err != nil {
+			msg = "Failed: " + err.Error()
+		} else {
+			msg = fmt.Sprintf("Token for %s/%s extended by %s (expires in %s).", rec.Project, rec.Box, add, max(time.Until(rec.Expires).Round(time.Minute), 0))
+			s.cfg.Log.Info("token extended via ui", "id", rec.ID, "project", rec.Project, "box", rec.Box, "add", add, "by", who(r))
+		}
 	} else {
-		s.cfg.Log.Info("revocation changed", "kind", req.Kind, "value", req.Value, "action", action, "by", who(r))
+		req := RevokeRequest{Kind: r.PostFormValue("kind"), Value: r.PostFormValue("value")}
+		msg = fmt.Sprintf("%s %s restored.", req.Kind, req.Value)
+		if action == "revoke" {
+			msg = fmt.Sprintf("%s %s switched off.", req.Kind, req.Value)
+		}
+		if err := s.Revoke(req, action == "revoke"); err != nil {
+			msg = "Failed: " + err.Error()
+		} else {
+			s.cfg.Log.Info("revocation changed", "kind", req.Kind, "value", req.Value, "action", action, "by", who(r))
+		}
 	}
 	path := "/"
 	query := url.Values{}

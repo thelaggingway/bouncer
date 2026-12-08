@@ -171,6 +171,8 @@ pre { border:1px solid var(--line); background:var(--inset); padding:10px; borde
 .mint-result > a { justify-self:start }
 .bundle-note { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:.88rem }
 .bundle-note strong { font:700 1.4rem var(--mono) }
+.token-actions,.token-extend { display:inline-flex; align-items:center; gap:6px; flex-wrap:nowrap; justify-content:flex-end }
+.token-extend select { width:auto; min-height:29px; padding:3px 7px; font-size:.81rem }
 .node-coverage { padding:10px 16px; border-top:1px solid var(--line) }
 .node-coverage small { display:block; margin-top:4px }
 

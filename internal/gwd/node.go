@@ -156,6 +156,13 @@ func (n *Node) ApplyBundle(s *gw.Signed) error {
 	if len(st.Unsealed) > 0 {
 		n.cfg.Log.Warn("secrets not sealed to this node; re-run gwctl secret set", "secrets", st.Unsealed)
 	}
+	if n.cfg.CA != nil && len(st.MITMHosts) > 0 {
+		if updated, err := n.cfg.CA.EnsureHosts(st.MITMHosts); err != nil {
+			n.cfg.Log.Warn("CA host update failed", "err", err)
+		} else if updated {
+			n.cfg.Log.Info("CA name constraints updated for bundle hosts", "version", b.Version, "hosts", len(st.MITMHosts))
+		}
+	}
 	n.state.Store(st)
 	n.signedB.Store(s)
 	n.afterUpdate(st)

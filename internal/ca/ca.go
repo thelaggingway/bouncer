@@ -90,9 +90,10 @@ func ski(pub crypto.PublicKey) []byte {
 
 // Authority signs leaf certificates and caches them per host.
 type Authority struct {
-	Cert *x509.Certificate
-	key  crypto.Signer
-	leaf crypto.Signer // one leaf key for all hosts: cheap, and the leaves are short-lived
+	Cert    *x509.Certificate
+	certPEM []byte
+	key     crypto.Signer
+	leaf    crypto.Signer // one leaf key for all hosts: cheap, and the leaves are short-lived
 
 	mu    sync.Mutex
 	cache map[string]*tls.Certificate
@@ -134,7 +135,74 @@ func Parse(certPEM, keyPEM []byte) (*Authority, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Authority{Cert: cert, key: signer, leaf: leaf, cache: map[string]*tls.Certificate{}}, nil
+	return &Authority{Cert: cert, certPEM: slices.Clone(certPEM), key: signer, leaf: leaf, cache: map[string]*tls.Certificate{}}, nil
+}
+
+// CertPEM returns the current root CA certificate in PEM format.
+func (a *Authority) CertPEM() []byte {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.certPEM)
+}
+
+// EnsureHosts checks that the root CA's NameConstraints cover every host in
+// hosts. If any host is missing, it re-signs the root certificate in memory
+// using the SAME CA private key and subject so existing boxes keep verifying
+// previously permitted hosts without interruption while new/refreshed boxes
+// pick up the expanded host list from /t/<token>/ca.pem.
+func (a *Authority) EnsureHosts(hosts []string) (bool, error) {
+	want := PermittedDomains(hosts)
+	if len(want) == 0 {
+		return false, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if hostsCovered(want, a.Cert.PermittedDNSDomains) {
+		return false, nil
+	}
+	now := time.Now()
+	tmpl := &x509.Certificate{
+		SerialNumber:                serial(),
+		Subject:                     a.Cert.Subject,
+		NotBefore:                   now.Add(-time.Hour),
+		NotAfter:                    now.AddDate(1, 0, 0),
+		IsCA:                        true,
+		BasicConstraintsValid:       true,
+		MaxPathLen:                  0,
+		MaxPathLenZero:              true,
+		KeyUsage:                    x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		PermittedDNSDomainsCritical: true,
+		PermittedDNSDomains:         want,
+		SubjectKeyId:                ski(a.key.Public()),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, a.key.Public(), a.key)
+	if err != nil {
+		return false, fmt.Errorf("ca: update hosts: %w", err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return false, fmt.Errorf("ca: parse updated root: %w", err)
+	}
+	a.Cert = cert
+	a.certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	a.cache = map[string]*tls.Certificate{}
+	return true, nil
+}
+
+func hostsCovered(want, permitted []string) bool {
+	for _, w := range want {
+		covered := false
+		for _, p := range permitted {
+			if w == p || strings.HasSuffix(w, "."+p) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return false
+		}
+	}
+	return true
 }
 
 // Leaf returns a certificate for host, minting it on first use.

@@ -120,12 +120,13 @@ func (b *Bundle) Node(id string) *Node {
 // Revocations is a full snapshot of everything that is switched off. It only
 // ever removes access, which is why the control plane may sign it.
 type Revocations struct {
-	Seq      int64            `json:"seq"`
-	IssuedAt time.Time        `json:"issued_at"`
-	Tokens   map[string]int64 `json:"tokens,omitempty"` // token id → expiry (unix); dropped after expiry
-	Projects []string         `json:"projects,omitempty"`
-	Boxes    []string         `json:"boxes,omitempty"` // "project/box"
-	Secrets  []string         `json:"secrets,omitempty"`
+	Seq        int64            `json:"seq"`
+	IssuedAt   time.Time        `json:"issued_at"`
+	Tokens     map[string]int64 `json:"tokens,omitempty"`     // token id → expiry (unix); dropped after expiry
+	Extensions map[string]int64 `json:"extensions,omitempty"` // token id → extended expiry (unix); dropped after expiry
+	Projects   []string         `json:"projects,omitempty"`
+	Boxes      []string         `json:"boxes,omitempty"` // "project/box"
+	Secrets    []string         `json:"secrets,omitempty"`
 }
 
 // Signed wraps a JSON document and an Ed25519 signature over it.
@@ -216,6 +217,13 @@ var ErrToken = errors.New("invalid box token")
 // ParseToken verifies a token against the bundle's control keys and the key's
 // project and TTL limits. Revocation is checked by the caller.
 func ParseToken(tok string, b *Bundle, now time.Time) (Claims, error) {
+	return ParseTokenWithExtensions(tok, b, nil, now)
+}
+
+// ParseTokenWithExtensions is ParseToken with optional control-plane-signed
+// TTL extensions (token id → new expiry unix). Any extension is capped at
+// now + the control key's MaxTTL so the control plane's trust bound is unchanged.
+func ParseTokenWithExtensions(tok string, b *Bundle, ext map[string]int64, now time.Time) (Claims, error) {
 	var c Claims
 	rest, ok := strings.CutPrefix(tok, TokenPrefix)
 	if !ok {
@@ -235,14 +243,23 @@ func ParseToken(tok string, b *Bundle, now time.Time) (Claims, error) {
 		if len(k.PublicKey) != ed25519.PublicKeySize || !k.Allows(c.Project) || !ed25519.Verify(k.PublicKey, msg, sig) {
 			continue
 		}
-		switch {
-		case c.Expires-c.IssuedAt > k.MaxTTL:
+		if c.Expires-c.IssuedAt > k.MaxTTL {
 			return c, fmt.Errorf("%w: lifetime exceeds the control key's limit", ErrToken)
-		case now.Unix() >= c.Expires:
-			return c, fmt.Errorf("%w: expired", ErrToken)
-		case c.IssuedAt > now.Add(5*time.Minute).Unix():
+		}
+		if c.IssuedAt > now.Add(5*time.Minute).Unix() {
 			return c, fmt.Errorf("%w: issued in the future", ErrToken)
 		}
+		exp := c.Expires
+		if e, ok := ext[c.ID]; ok && e > exp {
+			if capExp := now.Unix() + k.MaxTTL; e > capExp {
+				e = capExp
+			}
+			exp = e
+		}
+		if now.Unix() >= exp {
+			return c, fmt.Errorf("%w: expired", ErrToken)
+		}
+		c.Expires = exp
 		return c, nil
 	}
 	return c, ErrToken

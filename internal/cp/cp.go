@@ -153,6 +153,11 @@ func (s *Server) signRev() error {
 			delete(s.st.Rev.Tokens, id)
 		}
 	}
+	for id, exp := range s.st.Rev.Extensions {
+		if exp < now {
+			delete(s.st.Rev.Extensions, id)
+		}
+	}
 	s.st.Rev.IssuedAt = time.Now().UTC()
 	signed, err := gw.SignRevocations(s.cfg.ControlKey, &s.st.Rev)
 	if err != nil {
@@ -174,6 +179,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/admin/nodes", s.admin(s.postNode))
 	mux.HandleFunc("GET /v1/admin/tokens", s.admin(s.getTokens))
 	mux.HandleFunc("POST /v1/admin/tokens", s.admin(s.postToken))
+	mux.HandleFunc("POST /v1/admin/tokens/extend", s.admin(s.postExtendToken))
 	mux.HandleFunc("POST /v1/admin/revoke", s.admin(s.postRevoke(true)))
 	mux.HandleFunc("POST /v1/admin/restore", s.admin(s.postRevoke(false)))
 	mux.HandleFunc("GET /v1/admin/status", s.admin(s.getStatus))
@@ -506,6 +512,80 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"token": tok, "record": rec})
 }
 
+// ExtendTokenRequest asks to extend a minted token's expiry without changing
+// the token string on the box.
+type ExtendTokenRequest struct {
+	ID         string `json:"id"`
+	AddSeconds int64  `json:"add_seconds"`
+}
+
+// ExtendToken extends a token's expiry by add (measured from max(expires, now))
+// within the control key's MaxTTL, and pushes the extension to every node via
+// the signed revocation snapshot.
+func (s *Server) ExtendToken(id string, add time.Duration) (TokenRecord, error) {
+	if add < time.Minute {
+		return TokenRecord{}, errors.New("extension must be at least 1m")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.bundle == nil {
+		return TokenRecord{}, errors.New("no bundle yet")
+	}
+	idx := slices.IndexFunc(s.st.Tokens, func(t TokenRecord) bool { return t.ID == id })
+	if idx < 0 {
+		return TokenRecord{}, fmt.Errorf("unknown token %q", id)
+	}
+	if s.st.Rev.Tokens[id] != 0 {
+		return TokenRecord{}, errors.New("cannot extend a revoked token; restore it first")
+	}
+	rec := s.st.Tokens[idx]
+	pub := s.cfg.ControlKey.Public().(ed25519.PublicKey)
+	ki := slices.IndexFunc(s.bundle.ControlKeys, func(k gw.ControlKey) bool { return pub.Equal(k.PublicKey) })
+	if ki < 0 {
+		return TokenRecord{}, errors.New("the bundle does not list this control key")
+	}
+	k := s.bundle.ControlKeys[ki]
+	if !k.Allows(rec.Project) {
+		return TokenRecord{}, fmt.Errorf("control key may not extend tokens for %q", rec.Project)
+	}
+	now := time.Now().UTC()
+	base := rec.Expires
+	if now.After(base) {
+		base = now
+	}
+	newExp := base.Add(add)
+	maxExp := now.Add(time.Duration(k.MaxTTL) * time.Second)
+	if newExp.After(maxExp) {
+		return TokenRecord{}, fmt.Errorf("extended expiry exceeds control key max TTL (%s)", time.Duration(k.MaxTTL)*time.Second)
+	}
+	rec.Expires = newExp
+	s.st.Tokens[idx] = rec
+	if s.st.Rev.Extensions == nil {
+		s.st.Rev.Extensions = map[string]int64{}
+	}
+	s.st.Rev.Extensions[id] = newExp.Unix()
+	s.st.Rev.Seq++
+	if err := s.signRev(); err != nil {
+		return TokenRecord{}, err
+	}
+	return rec, s.save()
+}
+
+func (s *Server) postExtendToken(w http.ResponseWriter, r *http.Request) {
+	var req ExtendTokenRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	rec, err := s.ExtendToken(req.ID, time.Duration(req.AddSeconds)*time.Second)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.cfg.Log.Info("token extended", "id", rec.ID, "project", rec.Project, "box", rec.Box, "expires", rec.Expires, "by", who(r))
+	writeJSON(w, map[string]any{"record": rec})
+}
+
 // RevokeRequest switches something off (or back on with restore).
 type RevokeRequest struct {
 	Kind  string `json:"kind"` // token | box (project/box) | project | secret
@@ -539,6 +619,10 @@ func (s *Server) Revoke(req RevokeRequest, on bool) error {
 		if i := slices.IndexFunc(s.st.Tokens, func(t TokenRecord) bool { return t.ID == req.Value }); i >= 0 {
 			exp = s.st.Tokens[i].Expires.Unix()
 		}
+		if extExp := rv.Extensions[req.Value]; extExp > exp {
+			exp = extExp
+		}
+		delete(rv.Extensions, req.Value)
 		rv.Tokens[req.Value] = exp
 	case "box":
 		if p, b, ok := strings.Cut(req.Value, "/"); !ok || !gw.SlugRE.MatchString(p) || !gw.SlugRE.MatchString(b) {

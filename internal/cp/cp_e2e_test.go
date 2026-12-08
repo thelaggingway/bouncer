@@ -236,6 +236,53 @@ func TestControlPlaneCannotForge(t *testing.T) {
 	}
 }
 
+func TestExtendTokenTTL(t *testing.T) {
+	k := testkit.New(t)
+	adminPub := k.Admin.Public().(ed25519.PublicKey)
+	srv, err := cp.Open(cp.Config{DataDir: t.TempDir(), AdminKey: adminPub, ControlKey: k.Control, AdminToken: adminToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := k.Bundle(1)
+	if err := srv.PutBundle(k.Sign(b)); err != nil {
+		t.Fatal(err)
+	}
+	tok, rec, err := srv.Mint(cp.MintRequest{Project: testkit.ProjectMain, Box: "ext-box", TTLSeconds: 60}, "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// After original 60s expiry, token fails without extension.
+	future := rec.Expires.Add(30 * time.Minute)
+	if _, err := gw.ParseToken(tok, b, future); err == nil {
+		t.Fatal("expected token to be expired at future time")
+	}
+	// Extend by 2h.
+	extRec, err := srv.ExtendToken(rec.ID, 2*time.Hour)
+	if err != nil {
+		t.Fatalf("ExtendToken: %v", err)
+	}
+	if !extRec.Expires.After(future) {
+		t.Fatalf("extended expiry %v not after %v", extRec.Expires, future)
+	}
+	// Fetch signed revocations via status and verify ParseTokenWithExtensions accepts it.
+	cs := httptest.NewServer(srv.Handler())
+	defer cs.Close()
+	var status struct {
+		Revocations gw.Revocations `json:"revocations"`
+	}
+	getJSON(t, cs.URL+"/v1/admin/status", &status)
+	if _, err := gw.ParseTokenWithExtensions(tok, b, status.Revocations.Extensions, future); err != nil {
+		t.Fatalf("extended token should authenticate at %v: %v", future, err)
+	}
+	// Revoking an extended token clears its extension and blocks it immediately.
+	if err := srv.Revoke(cp.RevokeRequest{Kind: "token", Value: rec.ID}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.ExtendToken(rec.ID, time.Hour); err == nil {
+		t.Fatal("expected extending a revoked token to fail")
+	}
+}
+
 func (s *stack) keygen(t *testing.T) ed25519.PublicKey {
 	s.cp = httptest.NewServer(http.NotFoundHandler()) // keygen needs no control plane
 	out := s.gwctl(t, "", "admin", "keygen")
