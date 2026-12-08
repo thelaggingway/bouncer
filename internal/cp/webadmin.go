@@ -301,11 +301,20 @@ func (s *Server) mintPage(w http.ResponseWriter, r *http.Request) {
 		fail(err.Error())
 		return
 	}
+	var initCmd, evalCmd string
+	for _, node := range b.Nodes {
+		if node.ReverseURL != "" {
+			u := strings.TrimRight(node.ReverseURL, "/") + "/t/" + tok
+			initCmd = "curl -fsSL " + u + "/init | bash"
+			evalCmd = `eval "$(curl -fsSL ` + u + `/env)"`
+			break
+		}
+	}
 	s.cfg.Log.Info("token minted via web admin", "id", rec.ID, "project", project, "box", box, "by", who(r))
 	s.render(w, r, "minted", "Token minted", struct {
-		Rec        TokenRecord
-		Token, Env string
-	}{rec, tok, env})
+		Rec                          TokenRecord
+		Token, Env, InitCmd, EvalCmd string
+	}{rec, tok, env, initCmd, evalCmd})
 }
 
 // newCSRFKey returns a per-process key; restarting gwcp invalidates open forms.

@@ -190,9 +190,19 @@ func (n *Node) serveReverse(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "gateway has no configuration yet", http.StatusServiceUnavailable)
 		return
 	}
-	// /t/<token>/p/<NAME>/<rest>
+	// /t/<token>/env, /t/<token>/init, or /t/<token>/p/<NAME>/<rest>
 	rest := strings.TrimPrefix(r.URL.EscapedPath(), "/t/")
 	token, rest, _ := strings.Cut(rest, "/")
+	if (rest == "env" || rest == "init") && r.Method == http.MethodGet {
+		c, err := st.Authenticate(token, start)
+		if err != nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			n.emit(gw.Event{Mode: "reverse", Kind: "auth", Method: r.Method, Path: "/" + rest, Status: 401, Note: err.Error()})
+			return
+		}
+		n.serveBootstrap(w, r, st, c, token, rest == "init")
+		return
+	}
 	rest, okP := strings.CutPrefix(rest, "p/")
 	name, rest, _ := strings.Cut(rest, "/")
 	c, err := st.Authenticate(token, start)
@@ -219,6 +229,90 @@ func (n *Node) serveReverse(w http.ResponseWriter, r *http.Request) {
 	}
 	r.URL = &url.URL{Scheme: base.Scheme, Host: base.Host, Path: path, RawPath: raw, RawQuery: r.URL.RawQuery}
 	n.forward(w, r, st, c, "reverse", base.Hostname())
+}
+
+// serveBootstrap emits a shell snippet (/env for eval, /init for `curl ... | bash`)
+// containing ONLY placeholders and reverse-mode base URLs for the token's folder.
+func (n *Node) serveBootstrap(w http.ResponseWriter, r *http.Request, st *engine.State, c gw.Claims, token string, persist bool) {
+	p := st.Bundle.Project(c.Project)
+	if p == nil {
+		http.Error(w, "unknown project", http.StatusForbidden)
+		return
+	}
+	revURL := ""
+	if node := st.Bundle.Node(n.cfg.NodeID); node != nil && node.ReverseURL != "" {
+		revURL = strings.TrimRight(node.ReverseURL, "/")
+	} else if r.Host != "" {
+		revURL = "https://" + r.Host
+	}
+	base := revURL + "/t/" + token + "/p"
+
+	granted := map[string]bool{}
+	var exports strings.Builder
+	fmt.Fprintf(&exports, "# Bouncer box env for %s/%s (placeholders only; never real keys)\n", c.Project, c.Box)
+	fmt.Fprintf(&exports, "export GW_PROJECT=%q\n", c.Project)
+	fmt.Fprintf(&exports, "export GW_TOKEN=%q\n", token)
+	fmt.Fprintf(&exports, "export GW_REVERSE_NODES=%q\n", revURL)
+	count := 0
+	for _, name := range p.Secrets {
+		sec := st.Bundle.Secret(name)
+		if sec == nil || sec.Canary {
+			continue
+		}
+		granted[name] = true
+		fmt.Fprintf(&exports, "export %s=%q\n", name, sec.Placeholder())
+		count++
+	}
+	if granted["CLAUDE_CODE_OAUTH_TOKEN"] {
+		fmt.Fprintf(&exports, "export ANTHROPIC_BASE_URL=%q\n", base+"/CLAUDE_CODE_OAUTH_TOKEN")
+	} else if granted["ANTHROPIC_API_KEY"] {
+		fmt.Fprintf(&exports, "export ANTHROPIC_BASE_URL=%q\n", base+"/ANTHROPIC_API_KEY")
+	}
+	if granted["OPENAI_API_KEY"] {
+		fmt.Fprintf(&exports, "export OPENAI_BASE_URL=%q\n", base+"/OPENAI_API_KEY/v1")
+	}
+	if granted["HF_TOKEN"] {
+		fmt.Fprintf(&exports, "export HF_ENDPOINT=%q\n", base+"/HF_TOKEN")
+	}
+	if granted["PARADEV_HOST_KEY"] {
+		fmt.Fprintf(&exports, "export SUPERSET_API_URL=%q\n", base+"/PARADEV_HOST_KEY")
+	}
+	exports.WriteString("bouncer_url() { printf '%s/t/%s/p/%s\\n' \"$GW_REVERSE_NODES\" \"$GW_TOKEN\" \"$1\"; }\n")
+
+	var gitLines strings.Builder
+	if granted["GH_TOKEN"] {
+		fmt.Fprintf(&gitLines, "if command -v git >/dev/null 2>&1; then\n")
+		fmt.Fprintf(&gitLines, "  git config --global url.%q.insteadOf https://github.com/\n", base+"/GH_TOKEN/")
+		fmt.Fprintf(&gitLines, "  git config --global credential.helper '!f() { echo username=x-access-token; echo password=$GH_TOKEN; }; f'\n")
+		fmt.Fprintf(&gitLines, "fi\n")
+	}
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if !persist {
+		io.WriteString(w, exports.String())
+		io.WriteString(w, gitLines.String())
+		n.emit(gw.Event{Mode: "reverse", Kind: "bootstrap", Project: c.Project, Box: c.Box, TokenID: c.ID, Method: r.Method, Path: "/env", Status: 200})
+		return
+	}
+
+	var script strings.Builder
+	script.WriteString("#!/usr/bin/env bash\nset -euo pipefail\numask 077\n")
+	script.WriteString("cat > \"$HOME/.bouncer.env\" <<'BOUNCER_ENV_EOF'\n")
+	script.WriteString(exports.String())
+	script.WriteString("BOUNCER_ENV_EOF\n")
+	script.WriteString("chmod 600 \"$HOME/.bouncer.env\"\n")
+	script.WriteString("for rc in \"$HOME/.bashrc\" \"$HOME/.zshrc\"; do\n")
+	script.WriteString("  if [[ -f \"$rc\" ]] || [[ \"$rc\" == \"$HOME/.bashrc\" ]]; then\n")
+	script.WriteString("    grep -qF '.bouncer.env' \"$rc\" 2>/dev/null || printf '\\n[ -f \"$HOME/.bouncer.env\" ] && . \"$HOME/.bouncer.env\"\\n' >> \"$rc\"\n")
+	script.WriteString("  fi\n")
+	script.WriteString("done\n")
+	script.WriteString(". \"$HOME/.bouncer.env\"\n")
+	script.WriteString(gitLines.String())
+	fmt.Fprintf(&script, "echo 'Bouncer configured for %s/%s (%d secrets).'\n", c.Project, c.Box, count)
+	script.WriteString("echo 'Run in this shell: source ~/.bouncer.env'\n")
+	io.WriteString(w, script.String())
+	n.emit(gw.Event{Mode: "reverse", Kind: "bootstrap", Project: c.Project, Box: c.Box, TokenID: c.ID, Method: r.Method, Path: "/init", Status: 200})
 }
 
 // forward applies the rules to r (already pointing at the upstream URL),

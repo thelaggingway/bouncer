@@ -31,6 +31,10 @@
 <div class="intro"><div><p class="eyebrow">03 / Box token</p><h1>Token minted</h1><p><code>{{$d.Rec.Project}} / {{$d.Rec.Box}}</code> · Expires {{date $d.Rec.Expires}}</p></div></div>
 <div class="mint-result">
   <p class="notice warning"><strong>Copy it now.</strong> The token appears only in this response. In the folder, revoke it by ID: <code>{{$d.Rec.ID}}</code>.</p>
+  {{if $d.InitCmd}}<section class="panel"><div class="panel-head"><div><h2>One-line box setup</h2><p>Run this once on any fresh sandbox, container, or VPS. No gateway CA or extra scripts needed.</p></div><span class="pill positive">Recommended</span></div><div class="form-body">
+    <p class="caption">Persist on box (~/.bouncer.env + shell rc + git)</p><div class="copy-line"><code id="init-cmd" data-one-time>{{$d.InitCmd}}</code><button type="button" class="small" data-copy="init-cmd" hidden>Copy command</button></div>
+    <p class="caption section-gap">Current shell only (nothing written to disk)</p><div class="copy-line"><code id="eval-cmd" data-one-time>{{$d.EvalCmd}}</code><button type="button" class="small" data-copy="eval-cmd" hidden>Copy command</button></div>
+  </div></section>{{end}}
   <section class="panel"><div class="panel-head"><div><h2>Box credentials</h2><p>Share only with the intended box.</p></div><span class="pill warning">One-time view</span></div><div class="form-body">
     <p class="caption">GW_TOKEN</p><div class="copy-line"><code id="box-token" data-one-time>{{$d.Token}}</code><button type="button" class="small" data-copy="box-token" hidden>Copy token</button></div>
     <p class="caption section-gap">Box environment</p><pre id="env" data-one-time>{{$d.Env}}</pre><button type="button" data-copy="env" hidden>Copy env block</button>
