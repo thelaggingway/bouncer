@@ -136,16 +136,13 @@ phase1/            bouncer_mitm: the same rules as a single-node mitmproxy add-o
 
 The console uses a sidebar on desktop and a fold-down menu on narrow screens. Its Light/Dark switch starts with your system preference and remembers your choice on that browser. `gwcp` embeds the pages and assets in its binary and loads nothing from a CDN.
 
+[Watch or download the console walkthrough (MP4, 1:24)](docs/bouncer-walkthrough.mp4?raw=true). The recording tours Overview, Secrets, every demo folder, Events, and Nodes. It uses synthetic data from a disposable `gwcp` and `gwd` setup, and the one-time token is redacted.
+
 | Page | Use it to |
 |---|---|
 | Overview (`/`) | See 24-hour calls and alarms, latency by host, polling nodes, live box tokens, and the current bundle. Kill or restore access by project, box, secret, or token. |
 | Events (`/events`) | Filter recent audit events by project, box, secret, host, or kind, or show only alarms. Stray hosts show where a box sent a placeholder outside its allowlist. |
 | Nodes (`/nodes`) | Inspect pinned public keys, proxy and reverse URLs, polling status, bundle adoption, and secrets that still need to be sealed for a node. |
-
-<p>
-<img src="docs/screenshots/dashboard.png" alt="Light mode: gateway overview, node health, host latency, and kill switches" width="49%">
-<img src="docs/screenshots/events.png" alt="Dark mode: filtered alarms with stray hosts highlighted" width="49%">
-</p>
 
 ### Web admin mode (opt-in `--admin-key`)
 
@@ -163,19 +160,6 @@ ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/boun
 - **Secrets** (`/admin/secrets`): search by name, placeholder, or host, and filter by folder, state, canary, or missing sealed copies. Copy a placeholder or reverse URL, check grants and recent usage, and kill, restore, or delete a secret.
 - **Add or rotate** (`/admin/secrets/new`, `/admin/secrets/rotate?name=…`): enter a write-only value. On add, choose the policy and folder grants in one signed update. Rotation replaces the value and seals it to every enrolled node while keeping the placeholder, policy, and grants.
 - **Folders** (`/admin/folders`): create, delete, or clone a folder's grants, then choose which secrets it can access. Mint a token for a box and TTL, copy its one-time environment and reverse-mode setup command, and revoke or restore unexpired tokens. The console keeps the token ID and metadata, never the token itself.
-
-<p>
-<img src="docs/screenshots/secrets.png" alt="Dark secrets directory with filters and copyable reverse URLs" width="49%">
-<img src="docs/screenshots/folders.png" alt="Light folder grant editor, mint form, and token list" width="49%">
-<img src="docs/screenshots/add.png" alt="Light add secret form with host and method policy and folder grants" width="49%">
-<img src="docs/screenshots/rotate.png" alt="Dark rotation page with an empty value and unchanged policy" width="49%">
-<img src="docs/screenshots/mint.png" alt="One-time token result with redacted token and copyable environment" width="49%">
-<img src="docs/screenshots/nodes.png" alt="Dark node inspector with bundle and sealing coverage" width="49%">
-</p>
-
-[Mobile secrets](docs/screenshots/mobile.png) · [Mobile navigation](docs/screenshots/mobile-menu.png)
-
-Screenshots come from a disposable `gwcp` and `gwd` demo with synthetic data. The mint screenshot redacts the token in both places it appears. The mobile screenshots use a narrow Chromium viewport.
 
 All console pages use the same gate: loopback plus a `Tailscale-User-Login` in `--logins`, or the `--admin-token` bearer. Browser form POSTs, including kill switches, also need a per-user CSRF token and a same-origin `Sec-Fetch-Site` or `Origin`. `gwcp` refuses to start if the key doesn't match `--admin-pub`. Without `--admin-key`, every `/admin` route returns 404; Overview, Events, Nodes, and kill switches still work.
 
