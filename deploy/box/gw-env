@@ -25,8 +25,11 @@ GW_NO_PROXY=${GW_NO_PROXY:-"localhost,127.0.0.1,::1,objects.githubusercontent.co
 
 # probe URL → prints "<seconds> <url>" or nothing when unhealthy.
 probe() {
-  local t
-  t=$(curl -fsS -o /dev/null --max-time 3 --cacert "$GW_CA_BUNDLE_FOR_PROBE" -w '%{time_connect} %{time_appconnect} %{time_total}' "$1/healthz" 2>/dev/null) || return 0
+  local t cacert_args=()
+  if [[ -r ${GW_CA_FILE:-} ]]; then
+    cacert_args=(--cacert "$(ca_bundle)")
+  fi
+  t=$(curl -fsS -o /dev/null --max-time 3 "${cacert_args[@]}" -w '%{time_connect} %{time_appconnect} %{time_total}' "$1/healthz" 2>/dev/null) || return 0
   # time_total of a tiny GET ≈ RTT×3 (TCP, TLS, request): good enough to rank nodes.
   echo "${t##* } $1"
 }
@@ -61,8 +64,6 @@ ca_bundle() {
   echo "$out"
 }
 
-GW_CA_BUNDLE_FOR_PROBE=$(ca_bundle)
-
 proxy_url() {
   local node; node=$(pick)
   # userinfo: project:token. The HTTPS scheme keeps the token off the wire in cleartext.
@@ -85,7 +86,8 @@ case $cmd in
     base="$rev/t/$GW_TOKEN/p"
     # Only for secrets this box holds as a gateway placeholder (never redirect a real key).
     ph() { [[ ${!1:-} =~ (gw_ph_|gwph_)$1$ ]]; }
-    if ph ANTHROPIC_API_KEY; then echo "export ANTHROPIC_BASE_URL='$base/ANTHROPIC_API_KEY'"; fi
+    if ph CLAUDE_CODE_OAUTH_TOKEN; then echo "export ANTHROPIC_BASE_URL='$base/CLAUDE_CODE_OAUTH_TOKEN'";
+    elif ph ANTHROPIC_API_KEY; then echo "export ANTHROPIC_BASE_URL='$base/ANTHROPIC_API_KEY'"; fi
     if ph OPENAI_API_KEY; then echo "export OPENAI_BASE_URL='$base/OPENAI_API_KEY/v1'"; fi
     if ph HF_TOKEN; then echo "export HF_ENDPOINT='$base/HF_TOKEN'"; fi
     if ph GH_TOKEN; then
