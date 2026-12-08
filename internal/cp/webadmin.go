@@ -305,7 +305,7 @@ func (s *Server) mintPage(w http.ResponseWriter, r *http.Request) {
 	for _, node := range b.Nodes {
 		if node.ReverseURL != "" {
 			u := strings.TrimRight(node.ReverseURL, "/") + "/t/" + tok
-			initCmd = "curl -fsSL " + u + "/init | bash"
+			initCmd = "curl -fsSL " + u + "/init | bash && source ~/.bouncer.env"
 			evalCmd = `eval "$(curl -fsSL ` + u + `/env)"`
 			break
 		}
