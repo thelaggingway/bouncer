@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/cp"
-	"github.com/thelaggingway/credgw/internal/ctl"
-	"github.com/thelaggingway/credgw/internal/gw"
-	"github.com/thelaggingway/credgw/internal/gwd"
-	"github.com/thelaggingway/credgw/internal/testkit"
+	"github.com/thelaggingway/bouncer/internal/cp"
+	"github.com/thelaggingway/bouncer/internal/ctl"
+	"github.com/thelaggingway/bouncer/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gwd"
+	"github.com/thelaggingway/bouncer/internal/testkit"
 )
 
 const adminToken = "test-admin-token-not-a-secret"

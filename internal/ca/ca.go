@@ -53,7 +53,7 @@ func NewRoot(commonName string, hosts []string) (certPEM, keyPEM []byte, err err
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber:                serial(),
-		Subject:                     pkix.Name{CommonName: commonName, Organization: []string{"credgw"}},
+		Subject:                     pkix.Name{CommonName: commonName, Organization: []string{"bouncer"}},
 		NotBefore:                   now.Add(-time.Hour),
 		NotAfter:                    now.AddDate(1, 0, 0),
 		IsCA:                        true,

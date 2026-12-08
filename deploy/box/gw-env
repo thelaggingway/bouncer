@@ -16,8 +16,8 @@ set -euo pipefail
 
 : "${GW_PROJECT:?GW_PROJECT is not set (box env from gwctl token mint)}"
 : "${GW_TOKEN:?GW_TOKEN is not set}"
-GW_CA_FILE=${GW_CA_FILE:-/etc/credgw/gateway-ca.pem}
-cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/credgw
+GW_CA_FILE=${GW_CA_FILE:-/etc/bouncer/gateway-ca.pem}
+cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/bouncer
 mkdir -p "$cache_dir"; chmod 700 "$cache_dir"
 
 # Hosts that never need a credential and carry bulk bytes: keep them off the gateway.

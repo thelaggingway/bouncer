@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/gw"
-	"github.com/thelaggingway/credgw/internal/gwd"
-	"github.com/thelaggingway/credgw/internal/testkit"
+	"github.com/thelaggingway/bouncer/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gwd"
+	"github.com/thelaggingway/bouncer/internal/testkit"
 )
 
 type world struct {

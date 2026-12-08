@@ -1,7 +1,7 @@
 [project]
-name = "credgw-mitm"
+name = "bouncer-mitm"
 version = "0.1.0"
-description = "credgw Phase 1: single-node credential-injection proxy as a mitmproxy add-on"
+description = "bouncer Phase 1: single-node credential-injection proxy as a mitmproxy add-on"
 requires-python = ">=3.12"
 dependencies = [
     "mitmproxy>=12.1,<13",
@@ -13,14 +13,14 @@ dependencies = [
 test = ["pytest>=8", "requests>=2.31"]
 
 [project.scripts]
-deskctl = "credgw_mitm.deskctl:main"
+deskctl = "bouncer_mitm.deskctl:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["credgw_mitm"]
+packages = ["bouncer_mitm"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

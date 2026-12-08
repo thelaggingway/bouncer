@@ -106,7 +106,7 @@ def stack(desk, tmp_path, monkeypatch):
     monkeypatch.setenv("GW_TEST_UPSTREAM_PORT", str(up_port))
     log = tmp_path / "mitmdump.log"
     cmd = [str(MITMDUMP), "--mode", f"regular@{proxy_port}", "--listen-host", "127.0.0.1",
-           "-s", str(HERE.parent / "credgw_mitm" / "addon.py"), "-s", str(HERE / "e2e_redirect.py"),
+           "-s", str(HERE.parent / "bouncer_mitm" / "addon.py"), "-s", str(HERE / "e2e_redirect.py"),
            "--set", f"confdir={confdir}", "--set", "connection_strategy=lazy",
            "--set", f"ssl_verify_upstream_trusted_ca={up_ca}", "--set", "stream_large_bodies=10m"]
     with open(log, "wb") as out:

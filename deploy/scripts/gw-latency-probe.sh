@@ -33,5 +33,5 @@ for h in "${hosts[@]}"; do
   run "$h direct" "https://$h/"
   "$gwenv" exec curl -so /dev/null --max-time 15 "https://$h/" >/dev/null 2>&1 # warm the node's upstream pool
   run "$h via gateway" -x "$("$gwenv" exec sh -c 'echo $HTTPS_PROXY')" \
-    --cacert "${XDG_CACHE_HOME:-$HOME/.cache}/credgw/ca-bundle.pem" "https://$h/"
+    --cacert "${XDG_CACHE_HOME:-$HOME/.cache}/bouncer/ca-bundle.pem" "https://$h/"
 done

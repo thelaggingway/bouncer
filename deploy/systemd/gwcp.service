@@ -1,27 +1,27 @@
-# credgw control plane. Run one primary and keep a warm standby (copy /var/lib/credgw-cp).
+# bouncer control plane. Run one primary and keep a warm standby (copy /var/lib/bouncer-cp).
 # It holds ciphertext, metadata and the narrow minting key; never a secret value.
-#   /etc/credgw/creds/control.key       from `gwcp keygen`, root:root 0600
-#   /etc/credgw/creds/admin-token       optional bearer for box-provisioning automation
-#   /etc/credgw/gwcp.env                GW_ADMIN_PUB, GW_LOGINS, GW_KUMA_PUSH_URL
+#   /etc/bouncer/creds/control.key       from `gwcp keygen`, root:root 0600
+#   /etc/bouncer/creds/admin-token       optional bearer for box-provisioning automation
+#   /etc/bouncer/gwcp.env                GW_ADMIN_PUB, GW_LOGINS, GW_KUMA_PUSH_URL
 # Publish on your private network only, e.g. with Tailscale:  tailscale serve --bg --https=443 http://127.0.0.1:8090
 [Unit]
-Description=credgw control plane (gwcp)
+Description=bouncer control plane (gwcp)
 Wants=network-online.target
 After=network-online.target tailscaled.service
 
 [Service]
-EnvironmentFile=/etc/credgw/gwcp.env
-LoadCredential=control.key:/etc/credgw/creds/control.key
-LoadCredential=admin-token:/etc/credgw/creds/admin-token
+EnvironmentFile=/etc/bouncer/gwcp.env
+LoadCredential=control.key:/etc/bouncer/creds/control.key
+LoadCredential=admin-token:/etc/bouncer/creds/admin-token
 # Opt-in web admin (see README "Web admin mode"): gives this host the root signing key.
 # Uncomment the next line and append  --admin-key ${CREDENTIALS_DIRECTORY}/admin.key  to ExecStart.
-#LoadCredential=admin.key:/etc/credgw/creds/admin.key
-ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/credgw-cp
+#LoadCredential=admin.key:/etc/bouncer/creds/admin.key
+ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/bouncer-cp
 Restart=always
 RestartSec=2
 
 DynamicUser=yes
-StateDirectory=credgw-cp
+StateDirectory=bouncer-cp
 StateDirectoryMode=0700
 CapabilityBoundingSet=
 NoNewPrivileges=yes

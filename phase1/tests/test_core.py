@@ -7,8 +7,8 @@ import stat
 import pytest
 from cryptography import x509
 
-from credgw_mitm import ca, common
-from credgw_mitm.addon import Key, State, parse_basic
+from bouncer_mitm import ca, common
+from bouncer_mitm.addon import Key, State, parse_basic
 
 from conftest import FAKE, basic, run
 

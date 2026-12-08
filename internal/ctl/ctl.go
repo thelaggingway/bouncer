@@ -25,9 +25,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/thelaggingway/credgw/internal/bundle"
-	"github.com/thelaggingway/credgw/internal/ca"
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/bundle"
+	"github.com/thelaggingway/bouncer/internal/ca"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // App is one gwctl invocation. Fields are injectable for tests.
@@ -53,7 +53,7 @@ var ErrNoBundle = errors.New("no bundle yet: run `gwctl init` first")
 const usage = `gwctl: admin CLI for the credential gateway
 
 Global flags (before the command):
-  --config DIR    key and pin directory (env GW_CONFIG, default ~/.config/credgw)
+  --config DIR    key and pin directory (env GW_CONFIG, default ~/.config/bouncer)
   --cp URL        control plane URL (env GW_CP_URL); admin bearer from env GW_ADMIN_TOKEN
   --bundle FILE   offline mode: keep the signed bundle in FILE instead (env GW_BUNDLE_FILE)
 
@@ -97,9 +97,9 @@ func (a *App) env(k, def string) string {
 
 func defaultDir() string {
 	if d, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(d, "credgw")
+		return filepath.Join(d, "bouncer")
 	}
-	return ".credgw"
+	return ".bouncer"
 }
 
 // Run executes one command.
@@ -728,7 +728,7 @@ func (a *App) caInit(args []string) error {
 	_, _, err := flags("ca init", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&out, "out", "", "")
 		fs.StringVar(&hosts, "hosts", "", "")
-		fs.StringVar(&name, "name", "credgw gateway CA", "")
+		fs.StringVar(&name, "name", "bouncer gateway CA", "")
 	})
 	if err != nil {
 		return err
@@ -767,7 +767,7 @@ func (a *App) caInit(args []string) error {
 	if err := os.WriteFile(filepath.Join(out, "ca.pem"), certPEM, 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Stderr, "Wrote %s (install on boxes as /etc/credgw/gateway-ca.pem) and %s (node credential only).\n"+
+	fmt.Fprintf(a.Stderr, "Wrote %s (install on boxes as /etc/bouncer/gateway-ca.pem) and %s (node credential only).\n"+
 		"Permitted names: %s\n", filepath.Join(out, "ca.pem"), keyPath, strings.Join(ca.PermittedDomains(hl), ", "))
 	return nil
 }

@@ -13,9 +13,9 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/engine"
-	"github.com/thelaggingway/credgw/internal/gw"
-	"github.com/thelaggingway/credgw/internal/testkit"
+	"github.com/thelaggingway/bouncer/internal/engine"
+	"github.com/thelaggingway/bouncer/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/testkit"
 )
 
 func setup(t *testing.T) (*testkit.Kit, *engine.State) {

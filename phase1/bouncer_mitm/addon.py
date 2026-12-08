@@ -1,6 +1,6 @@
 """mitmproxy add-on: the gateway, as a multi-project explicit proxy.
 
-    mitmdump --mode regular@8443 -s credgw_mitm/addon.py
+    mitmdump --mode regular@8443 -s bouncer_mitm/addon.py
 
 Boxes send `Proxy-Authorization: Basic base64(<project>:<token>)`. For each connection it
   1. authenticates the box token (407 otherwise) and, in strict mode, refuses unapproved hosts,
@@ -31,9 +31,9 @@ from nacl.public import PrivateKey, SealedBox
 
 # `mitmdump -s` loads this file as __mitmproxy_script__.addon, outside its package.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from credgw_mitm import common  # noqa: E402
+from bouncer_mitm import common  # noqa: E402
 
-log = logging.getLogger("credgw")
+log = logging.getLogger("bouncer")
 MAX_BODY = 5 * 1024 * 1024
 TEXT_TYPES = ("json", "text", "xml", "x-www-form-urlencoded", "javascript", "graphql")
 KEEP_DAYS = 30
@@ -78,7 +78,7 @@ class State:
                 try:
                     real = unseal(r["sealed"])
                 except Exception:  # sealed to an old box key; skip it (deskctl key set re-seals it)
-                    warn(f"credgw: cannot unseal key {r['name']}")
+                    warn(f"bouncer: cannot unseal key {r['name']}")
                     continue
                 keys.append(Key(r["name"], r["placeholder"], real, tuple(common.load_hosts(r["hosts"])), bool(r["canary"])))
             approved = [r[0] for r in con.execute("SELECT host FROM hosts")]
@@ -291,12 +291,12 @@ class Gateway:
     reload_every = 1.0  # seconds; bounds how long a revoked token keeps working on an open connection
 
     def __init__(self, shared=None, cred_dir=None):
-        shared = shared or os.environ.get("CREDGW_SHARED", common.SHARED)
+        shared = shared or os.environ.get("BOUNCER_SHARED", common.SHARED)
         self.desk_db = os.path.join(shared, "desk.db")
         events_db = os.path.join(shared, "events.db")
         cred_dir = cred_dir or os.environ.get("CREDENTIALS_DIRECTORY")
         if not cred_dir:
-            raise SystemExit("credgw: no CREDENTIALS_DIRECTORY (start it through systemd)")
+            raise SystemExit("bouncer: no CREDENTIALS_DIRECTORY (start it through systemd)")
         with open(os.path.join(cred_dir, "box.key"), "rb") as f:
             self.box = SealedBox(PrivateKey(base64.b64decode(f.read().strip())))
         self.state, self.stamp, self.checked, self.allow = State(), None, 0.0, None
@@ -340,13 +340,13 @@ class Gateway:
                 self.events.execute("DELETE FROM events WHERE ts < ?", (now - KEEP_DAYS * 86400,))
                 self.last_purge = now
         except sqlite3.Error as e:
-            log.warning(f"credgw: log failed: {e}")
+            log.warning(f"bouncer: log failed: {e}")
 
     def deny(self, flow, status, kind, text, ident=None, keys=None):
         headers = {"content-type": "text/plain"}
         if status == 407:
             headers["Proxy-Authenticate"] = 'Basic realm="gw"'
-        flow.response = http.Response.make(status, f"credgw: {text}\n".encode(), headers)
+        flow.response = http.Response.make(status, f"bouncer: {text}\n".encode(), headers)
         flow.metadata["gw_done"] = True
         self.audit(kind, flow.request.host, flow.request.method, flow.request.path, status, keys, text, ident)
 

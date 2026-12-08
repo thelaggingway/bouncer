@@ -29,8 +29,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/bundle"
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/bundle"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // WebAdmin reports whether the web admin is enabled.
@@ -318,7 +318,7 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 
 const adminHTML = `{{define "head"}}<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <meta name=referrer content=no-referrer><title>Credential gateway · admin</title><style>` + adminCSS + `</style></head><body>
-<header><b>Credential gateway</b><a href="/">Dashboard</a><a href="/admin" class=on>Admin</a><span class=mut>signed in as {{.Who}}</span></header><main>{{end}}
+<header><b>Bouncer</b><a href="/">Dashboard</a><a href="/admin" class=on>Admin</a><span class=mut>signed in as {{.Who}}</span></header><main>{{end}}
 
 {{define "admin"}}{{template "head" .}}
 {{with .Flash}}<div class="flash{{if eq (slice . 0 (len "Failed")) "Failed"}} f{{end}}">{{.}}</div>{{end}}
@@ -386,5 +386,5 @@ const adminHTML = `{{define "head"}}<!doctype html><html><head><meta charset=utf
 <div class=card><pre id=env>{{.Env}}</pre>
 <button class=p id=copy onclick="navigator.clipboard.writeText(document.getElementById('env').textContent).then(()=>{this.textContent='Copied'})">Copy env block</button>
 <a href="/admin" style="margin-left:12px">Done</a></div>
-<p class=mut>On the box: save this as its environment, install the gateway CA at /etc/credgw/gateway-ca.pem (MITM mode only), and use deploy/box/gw-env.</p>
+<p class=mut>On the box: save this as its environment, install the gateway CA at /etc/bouncer/gateway-ca.pem (MITM mode only), and use deploy/box/gw-env.</p>
 </main></body></html>{{end}}`

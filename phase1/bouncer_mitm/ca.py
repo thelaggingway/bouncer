@@ -18,13 +18,13 @@ def permitted(hosts):
     return sorted({h.lower().strip().removeprefix("*.") for h in hosts if h.strip()})
 
 
-def make_ca(hosts, common_name="credgw gateway CA", days=365):
+def make_ca(hosts, common_name="bouncer gateway CA", days=365):
     names = permitted(hosts)
     if not names:
         raise ValueError("a name-constrained CA needs at least one host")
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name),
-                         x509.NameAttribute(NameOID.ORGANIZATION_NAME, "credgw")])
+                         x509.NameAttribute(NameOID.ORGANIZATION_NAME, "bouncer")])
     now = datetime.datetime.now(datetime.timezone.utc)
     cert = (
         x509.CertificateBuilder()

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 const (

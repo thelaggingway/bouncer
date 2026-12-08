@@ -26,9 +26,9 @@ import (
 // Signature domains keep a signature for one kind of document from being
 // replayed as another.
 const (
-	bundleDomain = "credgw-bundle-v1\n"
-	revDomain    = "credgw-revocations-v1\n"
-	tokenDomain  = "credgw-token-v1\n"
+	bundleDomain = "bouncer-bundle-v1\n"
+	revDomain    = "bouncer-revocations-v1\n"
+	tokenDomain  = "bouncer-token-v1\n"
 )
 
 // Bundle is the complete data-plane configuration. Secret values inside it are
@@ -257,7 +257,7 @@ func NewTokenID() string {
 
 // Placeholder returns the stand-in for a secret: "gw_ph_<NAME>", or
 // "<prefix>gwph_<NAME>" when a CLI checks the key's format (sk_live_, trn-).
-// Phase 1 (credgw_mitm.common.make_placeholder) uses the same rule.
+// Phase 1 (bouncer_mitm.common.make_placeholder) uses the same rule.
 func Placeholder(name, prefix string) string {
 	if prefix == "" {
 		return "gw_ph_" + name
@@ -275,7 +275,7 @@ var NameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,63}$`)
 var SlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
 // HostMatches reports whether host matches any pattern. "*.example.com" also
-// covers example.com itself, as in Phase 1 (credgw_mitm).
+// covers example.com itself, as in Phase 1 (bouncer_mitm).
 func HostMatches(host string, patterns []string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	for _, p := range patterns {

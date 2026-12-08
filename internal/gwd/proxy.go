@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/engine"
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/engine"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // Handler serves both listeners: CONNECT (explicit proxy mode), reverse mode

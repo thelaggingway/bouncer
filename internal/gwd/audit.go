@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // auditor batches events and ships them to the control plane off the request

@@ -1,13 +1,13 @@
-# credgw_mitm: the single-node gateway (mitmproxy add-on)
+# bouncer_mitm: the single-node gateway (mitmproxy add-on)
 
-Phase 1 of credgw: a [mitmproxy](https://mitmproxy.org) add-on that runs as a multi-project **explicit HTTPS proxy** on one host. It enforces the same rules as the Go gateway (`gwd`) and is a good fit for a single node, or for prototyping before you deploy the full data plane and control plane.
+Phase 1 of bouncer: a [mitmproxy](https://mitmproxy.org) add-on that runs as a multi-project **explicit HTTPS proxy** on one host. It enforces the same rules as the Go gateway (`gwd`) and is a good fit for a single node, or for prototyping before you deploy the full data plane and control plane.
 
 | File | Role |
 |---|---|
-| `credgw_mitm/addon.py` | The add-on. Swap, scrub, stray scan and auth are plain functions and a `State` class, with a thin hook class (`Gateway`) on top. |
-| `credgw_mitm/common.py` | The `desk.db` / `events.db` schema (upgraded in place), host matching, and the placeholder and token conventions shared with the Go phase. |
-| `credgw_mitm/deskctl.py` | The admin CLI: `python -m credgw_mitm.deskctl …`. |
-| `credgw_mitm/ca.py` | The name-constrained interception CA. |
+| `bouncer_mitm/addon.py` | The add-on. Swap, scrub, stray scan and auth are plain functions and a `State` class, with a thin hook class (`Gateway`) on top. |
+| `bouncer_mitm/common.py` | The `desk.db` / `events.db` schema (upgraded in place), host matching, and the placeholder and token conventions shared with the Go phase. |
+| `bouncer_mitm/deskctl.py` | The admin CLI: `python -m bouncer_mitm.deskctl …`. |
+| `bouncer_mitm/ca.py` | The name-constrained interception CA. |
 
 ## Conventions (shared with the Go gateway)
 
@@ -19,36 +19,36 @@ Phase 1 of credgw: a [mitmproxy](https://mitmproxy.org) add-on that runs as a mu
 ## Setup
 
 ```bash
-python -m venv /opt/credgw/.venv && /opt/credgw/.venv/bin/pip install mitmproxy pynacl
-export CREDGW_SHARED=/var/lib/credgw/shared
-python -m credgw_mitm.deskctl init
-python -m credgw_mitm.deskctl box-key init --key /etc/credgw/box.key     # the proxy's sealing key
-python -m credgw_mitm.deskctl key set GH_TOKEN --hosts api.github.com,github.com,uploads.github.com
-python -m credgw_mitm.deskctl key set BILLING_API_KEY --hosts api.billing.example.com --prefix sk_live_
-python -m credgw_mitm.deskctl key set CANARY_TOKEN --hosts api.github.com --canary   # fake value; any use alarms
-python -m credgw_mitm.deskctl project add project-a
-python -m credgw_mitm.deskctl grant project-a GH_TOKEN BILLING_API_KEY
-python -m credgw_mitm.deskctl ca init --out /etc/credgw/ca --from-db
+python -m venv /opt/bouncer/.venv && /opt/bouncer/.venv/bin/pip install mitmproxy pynacl
+export BOUNCER_SHARED=/var/lib/bouncer/shared
+python -m bouncer_mitm.deskctl init
+python -m bouncer_mitm.deskctl box-key init --key /etc/bouncer/box.key     # the proxy's sealing key
+python -m bouncer_mitm.deskctl key set GH_TOKEN --hosts api.github.com,github.com,uploads.github.com
+python -m bouncer_mitm.deskctl key set BILLING_API_KEY --hosts api.billing.example.com --prefix sk_live_
+python -m bouncer_mitm.deskctl key set CANARY_TOKEN --hosts api.github.com --canary   # fake value; any use alarms
+python -m bouncer_mitm.deskctl project add project-a
+python -m bouncer_mitm.deskctl grant project-a GH_TOKEN BILLING_API_KEY
+python -m bouncer_mitm.deskctl ca init --out /etc/bouncer/ca --from-db
 ```
 
 Each key value is read from a hidden prompt, or from stdin when piped, and sealed to `box.pub`. `deskctl` can store a value but never read it back. Run `ca init` again whenever a key adds a host the CA doesn't cover yet; boxes then need the new `mitmproxy-ca-cert.pem`.
 
-A systemd unit (`/etc/systemd/system/credgw-mitm.service`):
+A systemd unit (`/etc/systemd/system/bouncer-mitm.service`):
 
 ```ini
 [Service]
-User=credgw-proxy
-LoadCredential=box.key:/etc/credgw/box.key
-Environment=CREDGW_SHARED=/var/lib/credgw/shared
-ExecStart=/opt/credgw/.venv/bin/mitmdump --mode regular@8443 \
-  -s /opt/credgw/phase1/credgw_mitm/addon.py \
-  --set confdir=/etc/credgw/ca \
+User=bouncer-proxy
+LoadCredential=box.key:/etc/bouncer/box.key
+Environment=BOUNCER_SHARED=/var/lib/bouncer/shared
+ExecStart=/opt/bouncer/.venv/bin/mitmdump --mode regular@8443 \
+  -s /opt/bouncer/phase1/bouncer_mitm/addon.py \
+  --set confdir=/etc/bouncer/ca \
   --set connection_strategy=lazy \
   --set stream_large_bodies=5m \
   --set termlog_verbosity=warn --set flow_detail=0
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/credgw/shared
+ReadWritePaths=/var/lib/bouncer/shared
 ```
 
 - **`connection_strategy=lazy`:** a 407 or 403 is decided before any upstream dial.
@@ -59,8 +59,8 @@ ReadWritePaths=/var/lib/credgw/shared
 ## Box side
 
 ```bash
-python -m credgw_mitm.deskctl token mint --project project-a --box box-7 --ttl 24h \
-  --proxy-url https://proxy.example.com:8443      # or set CREDGW_PROXY_URL
+python -m bouncer_mitm.deskctl token mint --project project-a --box box-7 --ttl 24h \
+  --proxy-url https://proxy.example.com:8443      # or set BOUNCER_PROXY_URL
 ```
 
 This prints the token once, followed by an env block for the box:

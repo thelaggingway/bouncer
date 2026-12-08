@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/cp"
-	"github.com/thelaggingway/credgw/internal/engine"
-	"github.com/thelaggingway/credgw/internal/gw"
-	"github.com/thelaggingway/credgw/internal/testkit"
+	"github.com/thelaggingway/bouncer/internal/cp"
+	"github.com/thelaggingway/bouncer/internal/engine"
+	"github.com/thelaggingway/bouncer/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/testkit"
 )
 
 const login = "admin@example.com"

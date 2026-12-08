@@ -1,4 +1,4 @@
-module github.com/thelaggingway/credgw
+module github.com/thelaggingway/bouncer
 
 go 1.27.4
 

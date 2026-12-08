@@ -1,5 +1,5 @@
 # Restart gwd when Caddy renews the public certificate (about every 60 days).
-# Edit the path to match GW_PUBLIC_NAME in /etc/credgw/gwd.env.
+# Edit the path to match GW_PUBLIC_NAME in /etc/bouncer/gwd.env.
 [Unit]
 Description=Restart gwd on certificate renewal
 

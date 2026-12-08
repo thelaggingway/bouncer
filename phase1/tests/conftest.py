@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from credgw_mitm import deskctl
+from bouncer_mitm import deskctl
 
 FAKE = {
     "GH_TOKEN": "ghp_FAKE-githubTOKE-not-a-real-token",
@@ -66,7 +66,7 @@ class Desk:
 @pytest.fixture
 def desk(tmp_path, monkeypatch):
     d = Desk(tmp_path)
-    monkeypatch.setenv("CREDGW_SHARED", str(d.shared))
+    monkeypatch.setenv("BOUNCER_SHARED", str(d.shared))
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(d.cred))
     run("init")
     run("box-key", "init", "--key", str(d.cred / "box.key"))

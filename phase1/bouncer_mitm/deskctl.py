@@ -1,8 +1,8 @@
 """Admin CLI for the Phase 1 gateway: keys, projects, grants, box tokens, the box key and the CA.
 
-    python -m credgw_mitm.deskctl init
-    python -m credgw_mitm.deskctl key set GH_TOKEN --hosts api.github.com,github.com
-    python -m credgw_mitm.deskctl token mint --project project-a --box box-7 --ttl 24h
+    python -m bouncer_mitm.deskctl init
+    python -m bouncer_mitm.deskctl key set GH_TOKEN --hosts api.github.com,github.com
+    python -m bouncer_mitm.deskctl token mint --project project-a --box box-7 --ttl 24h
 
 Key values are read from a hidden prompt (or stdin when piped) and sealed to box.pub, so this tool,
 can store a key but never read one back. Tokens are printed once; only their sha256
@@ -24,8 +24,8 @@ from . import ca, common
 
 
 def paths():
-    # Read at call time so CREDGW_SHARED can differ per invocation (tests, staging).
-    shared = os.environ.get("CREDGW_SHARED", common.SHARED)
+    # Read at call time so BOUNCER_SHARED can differ per invocation (tests, staging).
+    shared = os.environ.get("BOUNCER_SHARED", common.SHARED)
     return os.path.join(shared, "desk.db"), os.path.join(shared, "box.pub")
 
 
@@ -230,7 +230,7 @@ def parser():
     s.add_argument("--project", required=True)
     s.add_argument("--box", required=True)
     s.add_argument("--ttl", default="24h")
-    s.add_argument("--proxy-url", default=os.environ.get("CREDGW_PROXY_URL", "https://proxy.example.com:8443"))
+    s.add_argument("--proxy-url", default=os.environ.get("BOUNCER_PROXY_URL", "https://proxy.example.com:8443"))
     s.set_defaults(fn=cmd_token_mint)
     s = tok.add_parser("revoke")
     s.add_argument("id")

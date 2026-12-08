@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // Run keeps the node in sync with the control plane and ships audit events

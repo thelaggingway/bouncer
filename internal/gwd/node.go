@@ -24,9 +24,9 @@ import (
 
 	"golang.org/x/crypto/nacl/secretbox"
 
-	"github.com/thelaggingway/credgw/internal/ca"
-	"github.com/thelaggingway/credgw/internal/engine"
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/ca"
+	"github.com/thelaggingway/bouncer/internal/engine"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // Config configures a node.
@@ -248,7 +248,7 @@ type cacheFile struct {
 }
 
 func (n *Node) cacheKey() *[32]byte {
-	k := sha256.Sum256(append([]byte("credgw-cache-v1\n"), n.cfg.NodePriv[:]...))
+	k := sha256.Sum256(append([]byte("bouncer-cache-v1\n"), n.cfg.NodePriv[:]...))
 	return &k
 }
 

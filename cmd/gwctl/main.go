@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/thelaggingway/credgw/internal/ctl"
+	"github.com/thelaggingway/bouncer/internal/ctl"
 )
 
 func main() {

@@ -8,7 +8,7 @@ import pytest
 from mitmproxy import http
 from mitmproxy.test import taddons, tflow, tutils
 
-from credgw_mitm.addon import Gateway
+from bouncer_mitm.addon import Gateway
 
 from conftest import FAKE, basic, run
 

@@ -29,7 +29,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // Config configures the control plane.

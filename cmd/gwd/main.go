@@ -24,9 +24,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/ca"
-	"github.com/thelaggingway/credgw/internal/gw"
-	"github.com/thelaggingway/credgw/internal/gwd"
+	"github.com/thelaggingway/bouncer/internal/ca"
+	"github.com/thelaggingway/bouncer/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gwd"
 )
 
 func main() {
@@ -77,11 +77,11 @@ func serve(args []string) error {
 	nodeID := fs.String("node-id", "", "this node's id in the bundle (required)")
 	adminPub := fs.String("admin-pub", os.Getenv("GW_ADMIN_PUB"), "pinned admin Ed25519 public key, base64 (required)")
 	nodeKey := fs.String("node-key", cred("node.key"), "node X25519 private key file")
-	caCert := fs.String("ca-cert", "/etc/credgw/ca.pem", "name-constrained CA certificate")
+	caCert := fs.String("ca-cert", "/etc/bouncer/ca.pem", "name-constrained CA certificate")
 	caKey := fs.String("ca-key", cred("ca.key"), "CA private key")
 	controlURL := fs.String("control-url", "", "control plane URL (empty: serve from cache/bundle file only)")
 	nodeToken := fs.String("node-token", cred("node-token"), "file holding this node's control-plane API token")
-	cache := fs.String("cache", "/var/cache/credgw/state.enc", "encrypted cache of the last good bundle")
+	cache := fs.String("cache", "/var/cache/bouncer/state.enc", "encrypted cache of the last good bundle")
 	bundleFile := fs.String("bundle-file", "", "optional signed bundle to start from (bootstrap or offline)")
 	proxyAddr := fs.String("proxy-addr", ":8443", "explicit proxy listener (TLS when --tls-cert is set)")
 	reverseAddr := fs.String("reverse-addr", "127.0.0.1:8081", "plain-HTTP reverse-mode listener, behind Caddy's :443")

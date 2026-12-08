@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // MaxBody is the largest text body that is searched and swapped in memory.

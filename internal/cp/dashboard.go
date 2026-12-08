@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 var page = template.Must(template.New("page").Funcs(template.FuncMap{
@@ -30,7 +30,7 @@ var page = template.Must(template.New("page").Funcs(template.FuncMap{
 	"until": func(t time.Time) string { return time.Until(t).Round(time.Minute).String() },
 	"ms":    func(v float64) string { return fmt.Sprintf("%.0f ms", v) },
 }).Parse(`<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Credential gateway</title><style>
+<title>Bouncer</title><style>
 :root{--bg:#f7f7f5;--fg:#1d1d1b;--mut:#6b6b66;--line:#e2e2dc;--card:#fff;--acc:#2f6f4f;--bad:#a33;--warn:#9a6a00}
 @media (prefers-color-scheme:dark){:root{--bg:#161715;--fg:#e9e9e4;--mut:#9b9b94;--line:#2c2d2a;--card:#1e1f1c;--acc:#6fbf8f;--bad:#e07070;--warn:#e0b050}}
 *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
@@ -41,7 +41,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px so
 code{font:12.5px ui-monospace,monospace}.mut{color:var(--mut)}.ok{color:var(--acc)}.bad{color:var(--bad)}.warn{color:var(--warn)}
 button{font:inherit;padding:3px 10px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--bad);cursor:pointer}button.r{color:var(--acc)}
 form{display:inline}.flash{padding:8px 12px;border:1px solid var(--acc);border-radius:8px;background:var(--card)}
-</style></head><body><header><b>Credential gateway</b>{{if .WebAdmin}} <a href="/admin">Admin: secrets, folders, tokens</a>{{end}} <span class=mut>· signed in as {{.Who}} · bundle v{{.Version}}</span></header><main>
+</style></head><body><header><b>Bouncer</b>{{if .WebAdmin}} <a href="/admin">Admin: secrets, folders, tokens</a>{{end}} <span class=mut>· signed in as {{.Who}} · bundle v{{.Version}}</span></header><main>
 {{with .Flash}}<div class=flash>{{.}}</div>{{end}}
 <div class=grid>
  <div class="card stat"><b>{{.Calls}}</b><span>Calls, last 24 h</span></div>

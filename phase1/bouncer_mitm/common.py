@@ -23,8 +23,8 @@ import secrets
 import sqlite3
 import time
 
-SHARED = os.environ.get("CREDGW_SHARED", "/var/lib/credgw/shared")
-BOX = os.environ.get("CREDGW_BOX", "/var/lib/credgw/box")
+SHARED = os.environ.get("BOUNCER_SHARED", "/var/lib/bouncer/shared")
+BOX = os.environ.get("BOUNCER_BOX", "/var/lib/bouncer/box")
 DESK_DB = os.path.join(SHARED, "desk.db")
 EVENTS_DB = os.path.join(SHARED, "events.db")
 PUBLIC_KEY = os.path.join(SHARED, "box.pub")

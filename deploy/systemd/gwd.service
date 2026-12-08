@@ -1,38 +1,38 @@
-# credgw data plane. Install on a dedicated minimal VPS: no agents, no sudo users.
+# bouncer data plane. Install on a dedicated minimal VPS: no agents, no sudo users.
 #   /usr/local/bin/gwd                  the binary
-#   /etc/credgw/ca.pem                  name-constrained CA certificate (public)
-#   /etc/credgw/creds/{node.key,ca.key,node-token}   root:root 0600, read by systemd only
-#   /etc/credgw/gwd.env                 GW_NODE_ID, GW_ADMIN_PUB, GW_CONTROL_URL
+#   /etc/bouncer/ca.pem                  name-constrained CA certificate (public)
+#   /etc/bouncer/creds/{node.key,ca.key,node-token}   root:root 0600, read by systemd only
+#   /etc/bouncer/gwd.env                 GW_NODE_ID, GW_ADMIN_PUB, GW_CONTROL_URL
 [Unit]
-Description=credgw data plane (gwd)
+Description=bouncer data plane (gwd)
 Wants=network-online.target
 After=network-online.target caddy.service
 
 [Service]
-EnvironmentFile=/etc/credgw/gwd.env
+EnvironmentFile=/etc/bouncer/gwd.env
 # Secrets reach the process only through $CREDENTIALS_DIRECTORY, a private
 # ramfs that no other unit and no ordinary user can read.
-LoadCredential=node.key:/etc/credgw/creds/node.key
-LoadCredential=ca.key:/etc/credgw/creds/ca.key
-LoadCredential=node-token:/etc/credgw/creds/node-token
+LoadCredential=node.key:/etc/bouncer/creds/node.key
+LoadCredential=ca.key:/etc/bouncer/creds/ca.key
+LoadCredential=node-token:/etc/bouncer/creds/node-token
 # The public certificate for the HTTPS proxy scheme, as Caddy keeps it renewed.
-# systemd does not expand variables here, so /etc/credgw/proxy.{crt,key} are
+# systemd does not expand variables here, so /etc/bouncer/proxy.{crt,key} are
 # symlinks to Caddy's files (see README). gwd-cert-reload.path restarts this
 # unit when Caddy renews them.
-LoadCredential=proxy.crt:/etc/credgw/proxy.crt
-LoadCredential=proxy.key:/etc/credgw/proxy.key
+LoadCredential=proxy.crt:/etc/bouncer/proxy.crt
+LoadCredential=proxy.key:/etc/bouncer/proxy.key
 ExecStart=/usr/local/bin/gwd serve \
   --node-id ${GW_NODE_ID} --admin-pub ${GW_ADMIN_PUB} --control-url ${GW_CONTROL_URL} \
-  --ca-cert /etc/credgw/ca.pem \
+  --ca-cert /etc/bouncer/ca.pem \
   --tls-cert %d/proxy.crt --tls-key %d/proxy.key \
   --proxy-addr :8443 --reverse-addr 127.0.0.1:8081 --metrics-addr 127.0.0.1:9108 \
-  --cache /var/cache/credgw/state.enc
+  --cache /var/cache/bouncer/state.enc
 Restart=always
 RestartSec=2
 
 # --- hardening ---------------------------------------------------------------
 DynamicUser=yes
-CacheDirectory=credgw
+CacheDirectory=bouncer
 CacheDirectoryMode=0700
 CapabilityBoundingSet=
 NoNewPrivileges=yes

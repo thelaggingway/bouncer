@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // Policy is how a secret may be used. Nil fields keep the current value.
@@ -245,10 +245,10 @@ func EnvBlock(b *gw.Bundle, project, token string) (string, error) {
 		}
 	}
 	var w strings.Builder
-	fmt.Fprintf(&w, "# credgw box env for project %s. Placeholders only; the gateway swaps in real values.\n", project)
+	fmt.Fprintf(&w, "# bouncer box env for project %s. Placeholders only; the gateway swaps in real values.\n", project)
 	fmt.Fprintf(&w, "GW_PROJECT=%s\nGW_TOKEN=%s\n", project, token)
 	fmt.Fprintf(&w, "GW_PROXY_NODES=%q\nGW_REVERSE_NODES=%q\n", strings.Join(proxies, " "), strings.Join(reverses, " "))
-	fmt.Fprintln(&w, "GW_CA_FILE=/etc/credgw/gateway-ca.pem")
+	fmt.Fprintln(&w, "GW_CA_FILE=/etc/bouncer/gateway-ca.pem")
 	for _, name := range p.Secrets {
 		if s := b.Secret(name); s != nil && !s.Canary {
 			fmt.Fprintf(&w, "%s=%s\n", name, s.Placeholder())

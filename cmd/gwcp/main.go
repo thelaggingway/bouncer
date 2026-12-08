@@ -24,8 +24,8 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 
-	"github.com/thelaggingway/credgw/internal/cp"
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/cp"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 func main() {
@@ -68,7 +68,7 @@ func cred(name string) string {
 
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	data := fs.String("data", "/var/lib/credgw-cp", "state directory")
+	data := fs.String("data", "/var/lib/bouncer-cp", "state directory")
 	adminPub := fs.String("admin-pub", os.Getenv("GW_ADMIN_PUB"), "pinned admin Ed25519 public key, base64 (required)")
 	controlKey := fs.String("control-key", cred("control.key"), "control (minting) key file")
 	listen := fs.String("listen", "127.0.0.1:8090", "listen address; keep it on loopback behind tailscale serve")

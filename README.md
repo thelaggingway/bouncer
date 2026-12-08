@@ -1,6 +1,6 @@
-# credgw
+# bouncer
 
-**A self-hosted credential-injection gateway for sandboxes and AI agents.** Your boxes (VMs, containers, notebooks, agent sandboxes) never hold a real API key. Each one gets a scoped token and placeholders such as `GH_TOKEN=gw_ph_GH_TOKEN`. credgw swaps each placeholder for the real value only on its way to that secret's own hosts, and scrubs real values out of the responses.
+**A self-hosted credential-injection gateway for sandboxes and AI agents.** Your boxes (VMs, containers, notebooks, agent sandboxes) never hold a real API key. Each one gets a scoped token and placeholders such as `GH_TOKEN=gw_ph_GH_TOKEN`. bouncer swaps each placeholder for the real value only on its way to that secret's own hosts, and scrubs real values out of the responses.
 
 If a sandbox, or the provider hosting it, is breached, the attacker gets placeholders and one token. You revoke that token, box or project in about a second, and you never have to rotate a key at the upstream provider.
 
@@ -111,7 +111,7 @@ bin/gwctl revoke box project-a/demo-box       # the next request gets 407
 | The CA key | certificates for secret hosts only, and it still needs a network position on a box | name constraints; one CA per deployment; trust it only inside sandboxes |
 | A data-plane node | the secrets in its memory and its traffic. This is the trusted component | dedicated minimal host, hardened systemd unit (`DynamicUser`, `LoadCredential`, no swap or core dumps), `kernel.yama.ptrace_scope=2`, canary secrets |
 
-What credgw is not:
+What bouncer is not:
 
 - **Not a firewall.** Boxes keep direct internet access unless you remove it.
 - **Not a decoder for every format.** A real value hidden inside an encoding other than the ones listed above (for example gzip, or encryption done by the upstream) can't be scrubbed. Keep upstream keys least-privilege and spend-capped.
@@ -129,7 +129,7 @@ internal/bundle    bundle edits shared by gwctl and the web admin: secrets, fold
 internal/ctl       gwctl
 internal/testkit   test fixtures (fake values only)
 deploy/            hardened systemd units, sysctl, Caddyfile, box-side gw-env, latency probe, e2e smoke
-phase1/            credgw_mitm: the same rules as a single-node mitmproxy add-on (see phase1/README.md)
+phase1/            bouncer_mitm: the same rules as a single-node mitmproxy add-on (see phase1/README.md)
 ```
 
 ## Web admin mode (opt-in `--admin-key`)
@@ -138,8 +138,8 @@ By default the admin key never leaves the admin's machine, and the dashboard can
 
 ```ini
 # deploy/systemd/gwcp.service
-LoadCredential=admin.key:/etc/credgw/creds/admin.key
-ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/credgw-cp \
+LoadCredential=admin.key:/etc/bouncer/creds/admin.key
+ExecStart=/usr/local/bin/gwcp serve --listen 127.0.0.1:8090 --data /var/lib/bouncer-cp \
     --admin-key ${CREDENTIALS_DIRECTORY}/admin.key
 ```
 
@@ -168,17 +168,17 @@ Node enrollment stays in `gwctl` (`gwctl node add`), so node keys never come fro
 
 **Data-plane nodes.** Use two or more small dedicated hosts in different failure domains, placed near your sandboxes. They should run no agents and have no sudo-capable users.
 
-1. On the node, run `gwd keygen --out /etc/credgw/creds/node.key` and copy the printed public key to the admin machine over SSH.
-2. On the admin machine, run `gwctl node add gw-node-1 --pubkey … --proxy-url https://gw-node-1.example.com:8443 --reverse-url https://gw-node-1.example.com`. It prints the node's API token; save it as `/etc/credgw/creds/node-token` on the node.
-3. On the admin machine, run `gwctl ca init --out ca`. Copy `ca.pem` to `/etc/credgw/ca.pem` and `ca.key` to `/etc/credgw/creds/ca.key` on each node.
-4. Install `deploy/caddy/Caddyfile`, `deploy/sysctl/90-credgw.conf` and `deploy/systemd/gwd*.{service,path}`. Fill in `/etc/credgw/gwd.env` (`GW_NODE_ID`, `GW_ADMIN_PUB`, `GW_CONTROL_URL`). Symlink Caddy's certificate for the node's name to `/etc/credgw/proxy.{crt,key}`.
+1. On the node, run `gwd keygen --out /etc/bouncer/creds/node.key` and copy the printed public key to the admin machine over SSH.
+2. On the admin machine, run `gwctl node add gw-node-1 --pubkey … --proxy-url https://gw-node-1.example.com:8443 --reverse-url https://gw-node-1.example.com`. It prints the node's API token; save it as `/etc/bouncer/creds/node-token` on the node.
+3. On the admin machine, run `gwctl ca init --out ca`. Copy `ca.pem` to `/etc/bouncer/ca.pem` and `ca.key` to `/etc/bouncer/creds/ca.key` on each node.
+4. Install `deploy/caddy/Caddyfile`, `deploy/sysctl/90-bouncer.conf` and `deploy/systemd/gwd*.{service,path}`. Fill in `/etc/bouncer/gwd.env` (`GW_NODE_ID`, `GW_ADMIN_PUB`, `GW_CONTROL_URL`). Symlink Caddy's certificate for the node's name to `/etc/bouncer/proxy.{crt,key}`.
 5. Open `:8443` (proxy) and `:443` (reverse mode, `/healthz`) to your sandboxes. Keep `/metrics` on loopback.
 
 **Control plane.** Run `gwcp keygen`, install `deploy/systemd/gwcp.service`, and publish it only on a private network, for example with `tailscale serve`. The dashboard trusts the `Tailscale-User-Login` header only from loopback, and only for the logins in `--logins`. Automation can use the `--admin-token` bearer. Authorize its key from the admin machine with `gwctl control add <CONTROL_PUB> --projects '*' --max-ttl 720h`.
 
 **Secrets.** Run `gwctl secret set NAME --hosts …` (hidden prompt; the value is sealed to every enrolled node), then `gwctl grant <project> NAME…`. `gwctl project add project-b --clone project-a` copies one project's grants to a new one. After enrolling a new node, run `gwctl secret rotate NAME` for each secret so the new node can unseal it; gwctl lists which ones.
 
-**Boxes.** Run `gwctl token mint --project project-a --box box-1 --ttl 24h`. Give the box the env block it prints, the CA certificate at `/etc/credgw/gateway-ca.pem`, and `deploy/box/gw-env`. Then on the box:
+**Boxes.** Run `gwctl token mint --project project-a --box box-1 --ttl 24h`. Give the box the env block it prints, the CA certificate at `/etc/bouncer/gateway-ca.pem`, and `deploy/box/gw-env`. Then on the box:
 
 - `gw-env exec CMD`: run one command through the fastest healthy node. The proxy variables apply to that process only, so bulk traffic still goes direct.
 - `eval "$(gw-env print)"`: set up reverse-mode base URLs and git `insteadOf`.

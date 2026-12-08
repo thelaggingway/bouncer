@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thelaggingway/credgw/internal/ca"
-	"github.com/thelaggingway/credgw/internal/gw"
+	"github.com/thelaggingway/bouncer/internal/ca"
+	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
 // Fake secret values. They look like the real formats so prefix logic is exercised.
