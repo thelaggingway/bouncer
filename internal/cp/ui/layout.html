@@ -13,9 +13,10 @@
     <a href="/"{{if eq .Section "overview"}} aria-current="page"{{end}}><span aria-hidden="true">01</span> Overview</a>
     {{if .WebAdmin}}<a href="/admin/secrets"{{if eq .Section "secrets"}} aria-current="page"{{end}}><span aria-hidden="true">02</span> Secrets</a>
     <a href="/admin/folders"{{if eq .Section "folders"}} aria-current="page"{{end}}><span aria-hidden="true">03</span> Folders</a>{{end}}
+    <a href="/tokens"{{if eq .Section "tokens"}} aria-current="page"{{end}}><span aria-hidden="true">04</span> Tokens</a>
     <p class="nav-label">Observability</p>
-    <a href="/events"{{if eq .Section "events"}} aria-current="page"{{end}}><span aria-hidden="true">04</span> Events</a>
-    <a href="/nodes"{{if eq .Section "nodes"}} aria-current="page"{{end}}><span aria-hidden="true">05</span> Nodes</a>
+    <a href="/events"{{if eq .Section "events"}} aria-current="page"{{end}}><span aria-hidden="true">05</span> Events</a>
+    <a href="/nodes"{{if eq .Section "nodes"}} aria-current="page"{{end}}><span aria-hidden="true">06</span> Nodes</a>
   </nav>
   <div class="rail-foot"><span class="pilot"></span><div><b>{{if .WebAdmin}}Web admin enabled{{else}}Offline signing{{end}}</b><small>{{.Who}}</small></div></div>
 </aside>
@@ -46,7 +47,7 @@
 </form>
 {{end}}
 
-{{define "token-rows"}}{{$csrf := index . 0}}{{$rows := index . 1}}{{$folder := index . 2}}
+{{define "token-rows"}}{{$csrf := index . 0}}{{$rows := index . 1}}{{$folder := index . 2}}{{$from := index . 3}}
 <div class="table-wrap" tabindex="0" role="region" aria-label="Box tokens"><table>
   <thead><tr><th scope="col">Box / token ID</th><th scope="col">Expires in</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
   <tbody>{{range $rows}}<tr>
@@ -55,7 +56,7 @@
     <td class="align-end"><div class="token-actions">
       {{if not .Revoked}}<form method="post" action="/ui/extend" class="token-extend">
         <input type="hidden" name=csrf value="{{$csrf}}"><input type="hidden" name="value" value="{{.Rec.ID}}">
-        {{if $folder}}<input type="hidden" name="from" value="folders"><input type="hidden" name="folder" value="{{$folder}}">{{end}}
+        {{if $from}}<input type="hidden" name="from" value="{{$from}}">{{end}}{{if $folder}}<input type="hidden" name="folder" value="{{$folder}}">{{end}}
         <select name="add" aria-label="Extend duration for {{.Rec.Box}}">
           <option value="1h">+1h</option>
           <option value="4h">+4h</option>
@@ -66,10 +67,10 @@
       </form>{{end}}
       <form method="post" action="/ui/{{if .Revoked}}restore{{else}}revoke{{end}}">
         <input type="hidden" name=csrf value="{{$csrf}}"><input type="hidden" name="kind" value="token"><input type="hidden" name="value" value="{{.Rec.ID}}">
-        {{if $folder}}<input type="hidden" name="from" value="folders"><input type="hidden" name="folder" value="{{$folder}}">{{end}}
+        {{if $from}}<input type="hidden" name="from" value="{{$from}}">{{end}}{{if $folder}}<input type="hidden" name="folder" value="{{$folder}}">{{end}}
         {{if .Revoked}}<button class="small" aria-label="Restore token for {{.Rec.Box}}">Restore</button>{{else}}<button class="small danger" aria-label="Revoke token for {{.Rec.Box}}">Revoke</button>{{end}}
       </form>
     </div></td>
-  </tr>{{else}}<tr><td colspan="4" class="empty">No unexpired tokens.</td></tr>{{end}}</tbody>
+  </tr>{{else}}<tr><td colspan="4" class="empty">No active tokens.</td></tr>{{end}}</tbody>
 </table></div>
 {{end}}

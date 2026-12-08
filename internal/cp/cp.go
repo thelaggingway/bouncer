@@ -186,6 +186,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/admin/events", s.admin(s.getEvents))
 
 	mux.HandleFunc("GET /{$}", s.admin(s.dashboard))
+	mux.HandleFunc("GET /tokens", s.admin(s.tokensPage))
 	mux.HandleFunc("GET /events", s.admin(s.eventsPage))
 	mux.HandleFunc("GET /nodes", s.admin(s.nodesPage))
 	mux.HandleFunc("GET /ui/app.css", uiAsset("app.css", "text/css; charset=utf-8"))

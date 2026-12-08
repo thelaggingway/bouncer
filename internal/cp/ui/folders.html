@@ -21,7 +21,7 @@
       <label class="field">TTL (max {{$d.MaxTTL}}) <input name="ttl" required value="{{$d.DefaultTTL}}" spellcheck="false"></label><button class="primary">Mint token</button></form>
       {{else}}<p class="empty">This control key cannot mint for this folder. Check its grants and TTL settings with <code>gwctl</code>.</p>{{end}}
     </section>
-    <section class="panel"><div class="panel-head"><div><h2>Box tokens</h2><p>Revoke or restore unexpired tokens for this folder.</p></div></div>{{template "token-rows" (args .CSRF $d.Tokens $p.Name)}}</section>
+    <section class="panel"><div class="panel-head"><div><h2>Box tokens</h2><p>Extend, revoke, or restore unexpired tokens for this folder.</p></div></div>{{template "token-rows" (args .CSRF $d.Tokens $p.Name "folders")}}</section>
   </div>{{else}}<p class="panel empty">Select or create a folder to manage grants and tokens.</p>{{end}}
 </div>{{end}}
 {{template "foot" .}}{{end}}

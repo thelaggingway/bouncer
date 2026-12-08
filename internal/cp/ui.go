@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thelaggingway/bouncer/internal/ca"
 	"github.com/thelaggingway/bouncer/internal/gw"
 )
 
@@ -238,9 +239,10 @@ func (s *Server) nodesPage(w http.ResponseWriter, r *http.Request) {
 		Missing             []string
 	}
 	data := struct {
-		Version int64
-		Issued  time.Time
-		Nodes   []nodeRow
+		Version   int64
+		Issued    time.Time
+		Nodes     []nodeRow
+		CADomains []string
 	}{}
 	s.mu.Lock()
 	version, nodes := s.statusLocked()
@@ -248,6 +250,13 @@ func (s *Server) nodesPage(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if b != nil {
 		data.Version, data.Issued = version, b.IssuedAt
+		var hosts []string
+		for _, sec := range b.Secrets {
+			if !sec.Canary {
+				hosts = append(hosts, sec.Hosts...)
+			}
+		}
+		data.CADomains = ca.PermittedDomains(hosts)
 		for i, n := range b.Nodes {
 			row := nodeRow{NodeStatus: nodes[i], Pin: gw.B64.EncodeToString(n.PublicKey), Proxy: n.ProxyURL, Reverse: n.ReverseURL}
 			for _, sec := range b.Secrets {

@@ -1,5 +1,5 @@
 {{define "events"}}{{template "head" .}}{{$d := .Data}}
-<div class="intro"><div><p class="eyebrow">04 / Observability</p><h1>Events</h1><p>Inspect recent traffic and alarms. The audit log shows request metadata only.</p></div>{{if $d.Alarms}}<span class="pill warning">Alarms only</span>{{end}}</div>
+<div class="intro"><div><p class="eyebrow">05 / Observability</p><h1>Events</h1><p>Inspect recent traffic and alarms. The audit log shows request metadata only.</p></div>{{if $d.Alarms}}<span class="pill warning">Alarms only</span>{{end}}</div>
 <form class="panel filters" method="get" action="/events">
   <div class="filter-fields event-fields">
     <label class="field">Folder / project <input name="project" placeholder="Any folder" value="{{$d.Project}}"></label>
@@ -26,11 +26,14 @@
 {{template "foot" .}}{{end}}
 
 {{define "nodes"}}{{template "head" .}}{{$d := .Data}}
-<div class="intro"><div><p class="eyebrow">05 / Observability</p><h1>Nodes</h1><p>Inspect enrolled data planes, bundle adoption, and sealing coverage.</p></div></div>
+<div class="intro"><div><p class="eyebrow">06 / Observability</p><h1>Nodes</h1><p>Inspect enrolled data planes, bundle adoption, and sealing coverage.</p></div></div>
 <section class="notice bundle-note"><div><p class="caption">Current signed bundle</p><strong>{{if $d.Version}}v{{$d.Version}}{{else}}No bundle yet{{end}}</strong></div>{{if $d.Version}}<span>Issued {{date $d.Issued}} · {{len $d.Nodes}} enrolled</span>{{end}}</section>
 <div class="node-grid">{{range $d.Nodes}}<article class="panel"><div class="panel-head"><div><h2><code>{{.ID}}</code></h2><p>Last poll: {{ago .LastSeen}}</p></div>{{if .Healthy}}<span class="pill positive">Polling</span>{{else}}<span class="pill warning">Not polling</span>{{end}}</div>
   <dl class="form-body definition"><div><dt>Reported bundle</dt><dd>{{if .Version}}v{{.Version}}{{if lt .Version $d.Version}} <span class="pill warning">Behind</span>{{end}}{{else}}None reported{{end}}</dd></div>
     <div><dt>Pinned X25519 public key</dt><dd><code>{{.Pin}}</code></dd></div><div><dt>Proxy URL</dt><dd><code>{{or .Proxy "Not configured"}}</code></dd></div><div><dt>Reverse URL</dt><dd><code>{{or .Reverse "Not configured"}}</code></dd></div></dl>
   <div class="node-coverage">{{if .Missing}}<p class="caption warn-text">Unsealed secrets</p><div class="row">{{range .Missing}}{{if $.WebAdmin}}<a class="pill warning" href="/admin/secrets/rotate?name={{.}}">{{.}} ↗</a>{{else}}<span class="pill warning">{{.}}</span>{{end}}{{end}}</div><small class="muted">{{if $.WebAdmin}}Rotate these secrets to seal them for this node.{{else}}Rotate these secrets with <code>gwctl secret rotate</code>.{{end}}</small>{{else}}<span class="pill positive">No unsealed secrets</span>{{end}}</div>
 </article>{{else}}<p class="panel empty">No enrolled nodes. Enroll a node from <code>gwctl</code>.</p>{{end}}</div>
+<section class="panel"><div class="panel-head"><div><h2>MITM CA permitted domains</h2><p>Auto-synced on every node whenever secrets or hosts change (no manual CA regeneration needed). Boxes pull the latest cert via <code>/t/&lt;token&gt;/init</code>.</p></div><span class="pill positive">{{len $d.CADomains}} domains</span></div>
+  <div class="form-body">{{if $d.CADomains}}<div class="row">{{range $d.CADomains}}<code>{{.}}</code>{{end}}</div>{{else}}<p class="empty">No secret hosts configured yet.</p>{{end}}</div>
+</section>
 {{template "foot" .}}{{end}}

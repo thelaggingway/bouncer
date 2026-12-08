@@ -4,9 +4,10 @@
   <article class="metric"><span>Calls</span><strong>{{$d.Calls}}</strong><small>Last 24 hours</small></article>
   <a class="metric" href="/events?alarms=1"><span>Alarms</span><strong{{if $d.Alarms}} class="warn-text"{{end}}>{{$d.Alarms}}</strong><small>Last 24 hours</small></a>
   <a class="metric" href="/nodes"><span>Nodes polling</span><strong>{{$d.HealthyNodes}} <small>/ {{len $d.Nodes}}</small></strong><small>Seen in the last 90s</small></a>
-  <article class="metric"><span>Live box tokens</span><strong>{{$d.LiveTokens}}</strong><small>Unexpired, not blocked</small></article>
+  <a class="metric" href="/tokens"><span>Live box tokens</span><strong>{{$d.LiveTokens}}</strong><small>Unexpired, not blocked</small></a>
   <a class="metric" href="/nodes"><span>Signed bundle</span><strong>{{if $d.Version}}v{{$d.Version}}{{else}}—{{end}}</strong><small>Current version</small></a>
 </div>
+<section class="panel"><div class="panel-head"><div><h2>Active box tokens</h2><p>Unexpired scoped tokens. Extend TTL or revoke in place.</p></div><a href="/tokens">All tokens ↗</a></div>{{template "token-rows" (args .CSRF $d.Tokens "" "")}}</section>
 <div class="overview-grid">
   <section class="panel"><div class="panel-head"><div><h2>Node health</h2><p>Last reported bundle and poll.</p></div><a href="/nodes">Inspect nodes ↗</a></div>
     <div class="node-list">{{range $d.Nodes}}<div class="line-item"><div><code>{{.ID}}</code><small class="muted">v{{.Version}} · {{ago .LastSeen}}</small></div>{{if .Healthy}}<span class="pill positive">Polling</span>{{else}}<span class="pill warning">Not polling</span>{{end}}</div>{{else}}<p class="empty">No enrolled nodes.</p>{{end}}</div>
@@ -22,5 +23,4 @@
   <tbody>{{range $d.Switches}}<tr><td><span class="scope">{{.Kind}}</span></td><td><code>{{.Name}}</code></td><td>{{if .Off}}<span class="pill danger">Killed</span>{{else}}<span class="pill positive">On</span>{{end}}</td><td class="align-end">{{template "switch" (args $.CSRF .)}}</td></tr>
   {{else}}<tr><td colspan="4" class="empty">No projects, boxes, or secrets to switch.</td></tr>{{end}}</tbody></table></div>
 </section>
-{{if or $d.Tokens (not .WebAdmin)}}<section class="panel"><div class="panel-head"><div><h2>Recent box tokens</h2><p>Up to 10 unexpired tokens. Only their IDs are shown.</p></div>{{if .WebAdmin}}<a href="/admin/folders">Manage by folder ↗</a>{{end}}</div>{{template "token-rows" (args .CSRF $d.Tokens "")}}</section>{{end}}
 {{template "foot" .}}{{end}}

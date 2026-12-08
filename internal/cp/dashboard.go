@@ -91,6 +91,27 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "overview", "Overview", data)
 }
 
+func (s *Server) tokensPage(w http.ResponseWriter, r *http.Request) {
+	data := struct {
+		Tokens                []tokenRow
+		Live, Revoked, Blocked int
+	}{}
+	s.mu.Lock()
+	data.Tokens = s.tokenRowsLocked(time.Now(), "")
+	s.mu.Unlock()
+	for _, row := range data.Tokens {
+		switch {
+		case row.Revoked:
+			data.Revoked++
+		case row.Blocked:
+			data.Blocked++
+		default:
+			data.Live++
+		}
+	}
+	s.render(w, r, "tokens", "Tokens", data)
+}
+
 // tokenRowsLocked returns unexpired records, newest first. Callers hold s.mu.
 func (s *Server) tokenRowsLocked(now time.Time, project string) []tokenRow {
 	var rows []tokenRow
@@ -142,11 +163,15 @@ func (s *Server) uiAction(w http.ResponseWriter, r *http.Request) {
 	}
 	path := "/"
 	query := url.Values{}
-	if s.WebAdmin() {
-		switch r.PostFormValue("from") {
-		case "secrets":
+	switch r.PostFormValue("from") {
+	case "tokens":
+		path = "/tokens"
+	case "secrets":
+		if s.WebAdmin() {
 			path = "/admin/secrets"
-		case "folders":
+		}
+	case "folders":
+		if s.WebAdmin() {
 			path = "/admin/folders"
 			query.Set("folder", r.PostFormValue("folder"))
 		}
