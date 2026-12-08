@@ -18,7 +18,8 @@
     <section class="panel"><div class="panel-head"><div><h2>Mint a box token</h2><p>The new token can access only this folder. You’ll see it once.</p></div><span class="pill">Scoped access</span></div>
       {{if $d.DefaultTTL}}<form class="form-body mint-form" method="post" action="/admin/mint"><input type="hidden" name=csrf value="{{.CSRF}}"><input type="hidden" name="project" value="{{$p.Name}}">
       <label class="field">Box name <input name="box" required pattern="[a-z0-9][a-z0-9._\-]{0,62}" placeholder="worker-01" spellcheck="false"></label>
-      <label class="field">TTL (max {{$d.MaxTTL}}) <input name="ttl" required value="{{$d.DefaultTTL}}" spellcheck="false"></label><button class="primary">Mint token</button></form>
+      <label class="field">TTL (max {{$d.MaxTTL}}) <input name="ttl" list="ttl-presets" required value="{{$d.DefaultTTL}}" spellcheck="false"></label><button class="primary">Mint token</button>
+      <datalist id="ttl-presets"><option value="1h"><option value="4h"><option value="24h"><option value="7d"><option value="30d"><option value="1y"></datalist></form>
       {{else}}<p class="empty">This control key cannot mint for this folder. Check its grants and TTL settings with <code>gwctl</code>.</p>{{end}}
     </section>
     <section class="panel"><div class="panel-head"><div><h2>Box tokens</h2><p>Extend, revoke, or restore unexpired tokens for this folder.</p></div></div>{{template "token-rows" (args .CSRF $d.Tokens $p.Name "folders")}}</section>

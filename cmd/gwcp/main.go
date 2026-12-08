@@ -43,7 +43,7 @@ func main() {
 		var priv ed25519.PrivateKey
 		if pub, priv, err = ed25519.GenerateKey(rand.Reader); err == nil {
 			if err = gw.WriteKeyFile(*out, priv.Seed()); err == nil {
-				fmt.Fprintf(os.Stderr, "Wrote %s. Allow it from the admin laptop with:\n  gwctl control add %s --projects '*' --max-ttl 720h\n",
+				fmt.Fprintf(os.Stderr, "Wrote %s. Allow it from the admin laptop with:\n  gwctl control add %s --projects '*' --max-ttl 8760h\n",
 					*out, gw.B64.EncodeToString(pub))
 				fmt.Println(gw.B64.EncodeToString(pub))
 			}

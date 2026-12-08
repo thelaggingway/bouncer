@@ -247,7 +247,7 @@ func (s *Server) adminAction(w http.ResponseWriter, r *http.Request) {
 				return errors.New("a bundle already exists")
 			}
 			b.Nodes, b.Secrets, b.Projects = []gw.Node{}, []gw.Secret{}, []gw.Project{}
-			b.ControlKeys = []gw.ControlKey{{PublicKey: pub, Projects: []string{"*"}, MaxTTL: int64((30 * 24 * time.Hour).Seconds())}}
+			b.ControlKeys = []gw.ControlKey{{PublicKey: pub, Projects: []string{"*"}, MaxTTL: int64((365 * 24 * time.Hour).Seconds())}}
 			return nil
 		})
 		msg = "Bundle created. Enroll nodes with gwctl node add, then add secrets here."
@@ -283,9 +283,9 @@ func (s *Server) mintPage(w http.ResponseWriter, r *http.Request) {
 		q := url.Values{"folder": {project}, "msg": {"Failed: " + msg}}
 		http.Redirect(w, r, "/admin/folders?"+q.Encode(), http.StatusSeeOther)
 	}
-	ttl, err := time.ParseDuration(r.PostFormValue("ttl"))
+	ttl, err := parseDuration(r.PostFormValue("ttl"))
 	if err != nil || ttl < time.Minute {
-		fail("TTL must be at least 1m; use a duration like 24h or 30m")
+		fail("TTL must be at least 1m; use a duration like 30m, 24h, 7d, 30d, or 1y")
 		return
 	}
 	s.mu.Lock()

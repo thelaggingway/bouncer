@@ -616,7 +616,7 @@ func (s *Server) Revoke(req RevokeRequest, on bool) error {
 			break
 		}
 		// Keep the entry until the token would have expired anyway.
-		exp := time.Now().Add(31 * 24 * time.Hour).Unix()
+		exp := time.Now().Add(366 * 24 * time.Hour).Unix()
 		if i := slices.IndexFunc(s.st.Tokens, func(t TokenRecord) bool { return t.ID == req.Value }); i >= 0 {
 			exp = s.st.Tokens[i].Expires.Unix()
 		}
@@ -642,6 +642,27 @@ func (s *Server) Revoke(req RevokeRequest, on bool) error {
 		return err
 	}
 	return s.save()
+}
+
+// parseDuration parses Go durations ("30m", "24h", "8760h") plus day ("7d",
+// "30d") and year ("1y") shorthand for human-friendly TTL inputs.
+func parseDuration(raw string) (time.Duration, error) {
+	s := strings.TrimSpace(strings.ToLower(raw))
+	if v, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil || n <= 0 {
+			return 0, fmt.Errorf("invalid duration %q", raw)
+		}
+		return time.Duration(n * float64(24*time.Hour)), nil
+	}
+	if v, ok := strings.CutSuffix(s, "y"); ok {
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil || n <= 0 {
+			return 0, fmt.Errorf("invalid duration %q", raw)
+		}
+		return time.Duration(n * float64(365*24*time.Hour)), nil
+	}
+	return time.ParseDuration(s)
 }
 
 func (s *Server) postRevoke(on bool) http.HandlerFunc {

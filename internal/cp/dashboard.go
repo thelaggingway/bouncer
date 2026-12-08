@@ -140,9 +140,9 @@ func (s *Server) uiAction(w http.ResponseWriter, r *http.Request) {
 	var msg string
 	if action == "extend" {
 		id := r.PostFormValue("value")
-		add, err := time.ParseDuration(r.PostFormValue("add"))
+		add, err := parseDuration(r.PostFormValue("add"))
 		if err != nil {
-			msg = "Failed: extension must be a duration like 1h, 4h, or 24h"
+			msg = "Failed: extension must be a duration like 1h, 24h, 7d, 30d, or 1y"
 		} else if rec, err := s.ExtendToken(id, add); err != nil {
 			msg = "Failed: " + err.Error()
 		} else {

@@ -60,7 +60,7 @@ Global flags (before the command):
 Keys and bundle:
   admin keygen                         create the offline admin signing key, print its public key
   init                                 create an empty bundle (version 1)
-  control add PUBKEY [--projects a,b|*] [--max-ttl 720h]   allow a control plane key to mint tokens
+  control add PUBKEY [--projects a,b|*] [--max-ttl 8760h]   allow a control plane key to mint tokens
   control rm PUBKEY
   node add ID --pubkey B64 [--proxy-url URL] [--reverse-url URL]   enroll and pin a node's sealing key
   node rm ID
@@ -433,7 +433,7 @@ func (a *App) control(add bool, args []string) error {
 	var maxTTL time.Duration
 	_, pos, err := flags("control", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&projects, "projects", "*", "")
-		fs.DurationVar(&maxTTL, "max-ttl", 30*24*time.Hour, "")
+		fs.DurationVar(&maxTTL, "max-ttl", 365*24*time.Hour, "")
 	})
 	if err != nil {
 		return err
