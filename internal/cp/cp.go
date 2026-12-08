@@ -365,8 +365,19 @@ func (s *Server) PutBundle(signed *gw.Signed) error {
 	if !slices.ContainsFunc(b.ControlKeys, func(k gw.ControlKey) bool { return pub.Equal(k.PublicKey) }) {
 		s.cfg.Log.Warn("bundle does not list this control plane's key; tokens it mints will be refused")
 	}
+	return s.setBundle(signed, b)
+}
+
+// setBundle persists a new bundle and only then serves it: if the write
+// fails, nodes keep getting the previous bundle. Callers hold s.mu.
+func (s *Server) setBundle(signed *gw.Signed, b *gw.Bundle) error {
+	oldSigned, old := s.st.Bundle, s.bundle
 	s.st.Bundle, s.bundle = signed, b
-	return s.save()
+	if err := s.save(); err != nil {
+		s.st.Bundle, s.bundle = oldSigned, old
+		return err
+	}
+	return nil
 }
 
 func (s *Server) putBundle(w http.ResponseWriter, r *http.Request) {

@@ -73,8 +73,7 @@ func (s *Server) Edit(f func(*gw.Bundle) error) error {
 	if _, err := gw.OpenBundle(signed, s.cfg.AdminKey); err != nil {
 		return fmt.Errorf("admin key does not match --admin-pub: %w", err)
 	}
-	s.st.Bundle, s.bundle = signed, &b
-	return s.save()
+	return s.setBundle(signed, &b)
 }
 
 // csrfToken is tied to the signed-in identity and keyed by a per-process

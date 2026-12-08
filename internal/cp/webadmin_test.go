@@ -457,3 +457,26 @@ func TestWebAdminBearerAutomation(t *testing.T) {
 		t.Fatalf("bearer POST: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
+
+// A bundle that fails to persist must not be served: otherwise nodes would run
+// a change the request reported as failed, and a later edit would save it.
+func TestWebAdminFailedSaveIsNotServed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	w := newWebAdmin(t, true)
+	w.bootstrap()
+	before := w.bundle().Version
+	if err := os.Chmod(w.dataDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(w.dataDir, 0o700) })
+	err := w.srv.Edit(func(b *gw.Bundle) error { b.Projects = append(b.Projects, gw.Project{Name: "unsaved"}); return nil })
+	if err == nil {
+		t.Fatal("edit succeeded although the state file is not writable")
+	}
+	b := w.bundle()
+	if b.Version != before || b.Project("unsaved") != nil {
+		t.Fatalf("server serves v%d with the unsaved folder; want v%d", b.Version, before)
+	}
+}
