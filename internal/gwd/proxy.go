@@ -256,7 +256,7 @@ func (n *Node) serveBootstrap(w http.ResponseWriter, r *http.Request, st *engine
 		if node.ReverseURL != "" {
 			revURL = strings.TrimRight(node.ReverseURL, "/")
 		}
-		if isPublicProxyURL(node.ProxyURL) {
+		if isPublicProxyURL(node.ProxyURL) || (n.cfg.LocalBoxes && node.ProxyURL != "") {
 			proxyURL = strings.TrimRight(node.ProxyURL, "/")
 		}
 	}

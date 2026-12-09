@@ -1,0 +1,67 @@
+name: Release Bouncer Desktop
+
+# Builds unsigned Bouncer Desktop packages for Linux (.deb, .AppImage,
+# .tar.gz), macOS (universal .dmg) and Windows (.exe). A pushed tag like
+# desktop-v0.1.0 also attaches them to a GitHub release; a manual run only
+# uploads them as workflow artifacts.
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-24.04
+          - os: macos
+            runner: macos-15
+          - os: windows
+            runner: ubuntu-24.04 # Wails on Windows is pure Go, so it cross-compiles
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Install WebKitGTK
+        if: matrix.os == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Version
+        id: v
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#desktop-}"
+          [[ "$GITHUB_REF_TYPE" == tag ]] || v="0.0.0-${GITHUB_SHA::7}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - run: deploy/scripts/package-desktop.sh ${{ matrix.os }} ${{ steps.v.outputs.version }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bouncer-desktop-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum * > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          draft: true
+          generate_release_notes: true

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bouncer Desktop</title>
+<style>
+:root { --bg:#0f1115; --panel:#171a21; --line:#262b35; --text:#e7e9ee; --muted:#8b93a3; --accent:#6ea8fe; --ok:#2ea043; --warn:#e3a008; --bad:#d1242f; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+main { max-width:1000px; margin:0 auto; padding:40px 28px; }
+h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:18px; margin:32px 0 12px; }
+p.lead { color:var(--muted); margin:0 0 24px; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
+.card { display:flex; flex-direction:column; justify-content:flex-start; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; cursor:pointer; text-align:left; color:inherit; font:inherit; }
+.card:hover, .card:focus-visible { border-color:var(--accent); outline:none; }
+.card b { display:block; font-size:16px; margin-bottom:6px; } .card small { color:var(--muted); }
+.list { display:grid; gap:8px; }
+.row { display:flex; align-items:center; gap:12px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 16px; }
+.row .grow { flex:1; } .row small { color:var(--muted); display:block; }
+.pill { font-size:12px; border:1px solid var(--line); border-radius:999px; padding:2px 10px; color:var(--muted); }
+button.btn { background:#222733; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:8px 14px; font:inherit; cursor:pointer; }
+button.btn.primary { background:var(--accent); color:#0b1220; border-color:var(--accent); font-weight:600; }
+button.btn.danger { color:#ff8b8b; }
+form { display:none; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; margin-top:16px; }
+form.on { display:grid; gap:12px; }
+label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
+input { background:#0c0e12; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:9px 11px; font:inherit; }
+.note { color:var(--muted); font-size:13px; } .err { color:#ff8b8b; min-height:1.5em; }
+code { background:#0c0e12; border:1px solid var(--line); border-radius:6px; padding:2px 6px; overflow-wrap:anywhere; }
+.card code { white-space:nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bouncer Desktop</h1>
+  <p class="lead">Keep real API keys out of your agents, containers and VMs. Pick how this device runs Bouncer.</p>
+
+  <section id="profiles-section" hidden>
+    <h2>Profiles</h2>
+    <div class="list" id="profiles"></div>
+  </section>
+
+  <h2 id="new-title">Add a profile</h2>
+  <div class="cards">
+    <button class="card" data-mode="local"><b>Start Local (Zero-VPS)</b><small>Runs the gateway inside this app. Keys stay in this device's keychain. Protects agents, containers and VMs on this machine.</small></button>
+    <button class="card" data-mode="remote"><b>Connect to existing server</b><small>Manage a server running <code>gwcp --admin-key</code> with tray Quick Mint, alarms and a kill switch.</small></button>
+    <button class="card" data-mode="zerotrust"><b>Connect Zero-Trust server</b><small>The root key stays on this device. The server stores only ciphertext; this app seals and signs every change.</small></button>
+  </div>
+
+  <form id="form" autocomplete="off">
+    <strong id="form-title"></strong>
+    <label>Profile name <input name="name" required placeholder="laptop"></label>
+    <label class="remote">Server URL <input name="server_url" placeholder="https://cp.example.com"></label>
+    <label class="remote">Admin token (stored in the keychain) <input name="admin_token" type="password"></label>
+    <label class="zt">Server's control public key (base64, from <code>gwcp keygen</code>) <input name="control_pub"></label>
+    <label class="zt">Existing admin key seed (base64; leave empty to create one here) <input name="admin_key" type="password"></label>
+    <label>Favorite folder for Quick Mint <input name="favorite_folder" placeholder="dev"></label>
+    <label>Favorite box <input name="favorite_box" placeholder="desktop"></label>
+    <div class="err" id="err"></div>
+    <div><button class="btn primary" type="submit">Save and open</button> <button class="btn" type="button" id="cancel">Cancel</button></div>
+  </form>
+  <p class="note" id="created"></p>
+</main>
+<script>
+const api = () => window.go && window.go.main && window.go.main.App;
+const $ = (s) => document.querySelector(s);
+const titles = { local: "Start Local", remote: "Connect to existing server", zerotrust: "Connect Zero-Trust server" };
+const modeNames = { local: "Local", remote: "Remote Client", zerotrust: "Zero-Trust" };
+let mode = "";
+
+function showForm(m) {
+  mode = m;
+  $("#form-title").textContent = titles[m];
+  document.querySelectorAll(".remote").forEach(e => e.style.display = m === "local" ? "none" : "");
+  document.querySelectorAll(".zt").forEach(e => e.style.display = m === "zerotrust" ? "" : "none");
+  $("#err").textContent = "";
+  $("#form").classList.add("on");
+  $("#form [name=name]").focus();
+}
+
+async function open(id) {
+  try { window.location.href = await api().Open(id); }
+  catch (e) { $("#err").textContent = String(e); $("#form").classList.add("on"); }
+}
+
+async function load() {
+  if (!api()) { $(".lead").textContent = "This page runs inside Bouncer Desktop."; return; }
+  const list = await api().Profiles();
+  const box = $("#profiles");
+  box.replaceChildren();
+  $("#profiles-section").hidden = list.length === 0;
+  $("#new-title").textContent = list.length ? "Add another profile" : "Get started";
+  for (const p of list) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const info = document.createElement("div");
+    info.className = "grow";
+    info.innerHTML = "<b></b><small></small>";
+    info.querySelector("b").textContent = p.name || p.id;
+    info.querySelector("small").textContent = modeNames[p.mode] + (p.server_url ? " · " + p.server_url : "") + (p.active ? " · last used" : "");
+    const go = document.createElement("button");
+    go.className = "btn primary"; go.textContent = "Open"; go.onclick = () => open(p.id);
+    const del = document.createElement("button");
+    del.className = "btn danger"; del.textContent = "Delete";
+    del.onclick = async () => { if (confirm("Delete profile " + p.id + " and its keys on this device?")) { await api().DeleteProfile(p.id); load(); } };
+    row.append(info, go, del);
+    box.append(row);
+  }
+}
+
+document.querySelectorAll(".card").forEach(c => c.onclick = () => showForm(c.dataset.mode));
+$("#cancel").onclick = () => $("#form").classList.remove("on");
+$("#form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  const input = Object.fromEntries(f.entries());
+  input.mode = mode;
+  try {
+    const c = await api().CreateProfile(input);
+    ev.target.reset();
+    if (c.admin_pub) {
+      $("#created").innerHTML = "Admin key created on this device. Start the server with <code></code>, then open the profile.";
+      $("#created code").textContent = "gwcp serve --admin-pub " + c.admin_pub;
+      $("#form").classList.remove("on");
+      load();
+      return;
+    }
+    open(c.id);
+  } catch (e) { $("#err").textContent = String(e); }
+};
+load();
+</script>
+</body>
+</html>

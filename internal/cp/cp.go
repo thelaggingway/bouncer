@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -44,7 +45,10 @@ type Config struct {
 	// AdminSigningKey enables the web admin (see webadmin.go). Nil, the
 	// default, keeps gwcp ciphertext-only: it cannot change the bundle.
 	AdminSigningKey ed25519.PrivateKey
-	Log             *slog.Logger
+	// Bridge, with AdminSigningKey, makes this a local web admin for a remote
+	// ciphertext-only control plane (see bridge.go).
+	Bridge Bridge
+	Log    *slog.Logger
 }
 
 // TokenRecord is what the control plane remembers about a minted token. The
@@ -379,7 +383,7 @@ func (s *Server) PutBundle(signed *gw.Signed) error {
 	if s.bundle != nil && b.Version <= s.bundle.Version {
 		return fmt.Errorf("bundle v%d is not newer than v%d", b.Version, s.bundle.Version)
 	}
-	pub := s.cfg.ControlKey.Public().(ed25519.PublicKey)
+	pub := s.controlPub()
 	if !slices.ContainsFunc(b.ControlKeys, func(k gw.ControlKey) bool { return pub.Equal(k.PublicKey) }) {
 		s.cfg.Log.Warn("bundle does not list this control plane's key; tokens it mints will be refused")
 	}
@@ -455,6 +459,9 @@ type MintRequest struct {
 
 // Mint signs a token for a project's box, within the control key's limits.
 func (s *Server) Mint(req MintRequest, by string) (string, TokenRecord, error) {
+	if s.cfg.Bridge != nil {
+		return s.cfg.Bridge.Mint(req)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.mintLocked(req, by)
@@ -474,7 +481,7 @@ func (s *Server) mintLocked(req MintRequest, by string) (string, TokenRecord, er
 	case req.TTLSeconds < 60:
 		return "", TokenRecord{}, errors.New("ttl must be at least a minute")
 	}
-	pub := s.cfg.ControlKey.Public().(ed25519.PublicKey)
+	pub := s.controlPub()
 	i := slices.IndexFunc(s.bundle.ControlKeys, func(k gw.ControlKey) bool { return pub.Equal(k.PublicKey) })
 	if i < 0 {
 		return "", TokenRecord{}, errors.New("the bundle does not list this control key (gwctl control add)")
@@ -527,6 +534,9 @@ func (s *Server) ExtendToken(id string, add time.Duration) (TokenRecord, error) 
 	if add < time.Minute {
 		return TokenRecord{}, errors.New("extension must be at least 1m")
 	}
+	if s.cfg.Bridge != nil {
+		return s.cfg.Bridge.Extend(id, add)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.bundle == nil {
@@ -540,7 +550,7 @@ func (s *Server) ExtendToken(id string, add time.Duration) (TokenRecord, error) 
 		return TokenRecord{}, errors.New("cannot extend a revoked token; restore it first")
 	}
 	rec := s.st.Tokens[idx]
-	pub := s.cfg.ControlKey.Public().(ed25519.PublicKey)
+	pub := s.controlPub()
 	ki := slices.IndexFunc(s.bundle.ControlKeys, func(k gw.ControlKey) bool { return pub.Equal(k.PublicKey) })
 	if ki < 0 {
 		return TokenRecord{}, errors.New("the bundle does not list this control key")
@@ -596,6 +606,9 @@ type RevokeRequest struct {
 // Revoke applies a revocation (on=true) or restores access (on=false) and
 // wakes every node's long-poll.
 func (s *Server) Revoke(req RevokeRequest, on bool) error {
+	if s.cfg.Bridge != nil {
+		return s.cfg.Bridge.Revoke(req, on)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rv := &s.st.Rev
@@ -711,7 +724,9 @@ func (s *Server) statusLocked() (version int64, nodes []NodeStatus) {
 func (s *Server) getStatus(w http.ResponseWriter, _ *http.Request) {
 	v, nodes := s.Status()
 	s.mu.Lock()
-	rev := s.st.Rev
+	rev := s.st.Rev // Revoke and ExtendToken edit these maps and slices in place
+	rev.Tokens, rev.Extensions = maps.Clone(rev.Tokens), maps.Clone(rev.Extensions)
+	rev.Projects, rev.Boxes, rev.Secrets = slices.Clone(rev.Projects), slices.Clone(rev.Boxes), slices.Clone(rev.Secrets)
 	s.mu.Unlock()
 	writeJSON(w, map[string]any{"bundle_version": v, "nodes": nodes, "revocations": rev})
 }

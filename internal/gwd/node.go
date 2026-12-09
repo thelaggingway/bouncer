@@ -46,6 +46,9 @@ type Config struct {
 	// addresses. Only tests set it: otherwise a box could CONNECT to the
 	// node's own metrics or a private network.
 	AllowPrivate bool
+	// LocalBoxes means boxes run on this machine (Bouncer Desktop's Local
+	// mode), so /init advertises a loopback proxy URL instead of omitting it.
+	LocalBoxes bool
 	// UpstreamTLS and Dial override upstream TLS roots and dialing (tests).
 	UpstreamTLS *tls.Config
 	Dial        func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -126,6 +129,19 @@ var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)} 
 func publicIP(ip net.IP) bool {
 	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsUnspecified() || ip.IsMulticast() || cgnat.Contains(ip))
+}
+
+// Close cuts every open box connection and idle upstream connection. Call it
+// after the listeners have stopped and Run's context has ended; hijacked
+// tunnels outlive http.Server.Shutdown otherwise.
+func (n *Node) Close() {
+	n.connMu.Lock()
+	for t := range n.conns {
+		t.conn.Close()
+	}
+	n.connMu.Unlock()
+	n.transport.CloseIdleConnections()
+	n.client.CloseIdleConnections()
 }
 
 // ApplyBundle verifies and installs a signed bundle. Older versions are

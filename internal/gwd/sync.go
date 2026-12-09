@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/thelaggingway/bouncer/internal/gw"
@@ -18,14 +19,18 @@ import (
 // revocation reaches every connected node within one network round trip.
 // When the control plane is unreachable the node keeps enforcing the last
 // verified state (from memory or the encrypted cache).
+// Run returns only after every goroutine it started has stopped, including
+// the audit shipper's final flush, so an embedding app can shut down cleanly.
 func (n *Node) Run(ctx context.Context) {
-	go n.audit.run(ctx)
-	go n.expiryLoop(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { n.audit.run(ctx) })
+	wg.Go(func() { n.expiryLoop(ctx) })
 	if n.cfg.ControlURL == "" {
 		<-ctx.Done()
 		return
 	}
-	go n.loop(ctx, n.syncRevocations)
+	wg.Go(func() { n.loop(ctx, n.syncRevocations) })
 	n.loop(ctx, n.syncBundle)
 }
 

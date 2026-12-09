@@ -5,7 +5,6 @@ package cp
 // dropped. They are never stored as plaintext, logged, or rendered back.
 
 import (
-	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -70,6 +69,11 @@ func (s *Server) Edit(f func(*gw.Bundle) error) error {
 	}
 	if _, err := gw.OpenBundle(signed, s.cfg.AdminKey); err != nil {
 		return fmt.Errorf("admin key does not match --admin-pub: %w", err)
+	}
+	if s.cfg.Bridge != nil {
+		if err := s.cfg.Bridge.Publish(signed, &b); err != nil {
+			return err
+		}
 	}
 	return s.setBundle(signed, &b)
 }
@@ -241,8 +245,11 @@ func (s *Server) adminAction(w http.ResponseWriter, r *http.Request) {
 		err = s.Edit(func(b *gw.Bundle) error { return bundle.SetGrants(b, project, r.PostForm["secret"]) })
 		msg = "Grants for " + project + " saved."
 	case "init":
-		pub := s.cfg.ControlKey.Public().(ed25519.PublicKey)
+		pub := s.controlPub()
 		err = s.Edit(func(b *gw.Bundle) error {
+			if pub == nil {
+				return errors.New("the control plane's public key is unknown")
+			}
 			if b.Version != 0 {
 				return errors.New("a bundle already exists")
 			}
@@ -288,8 +295,16 @@ func (s *Server) mintPage(w http.ResponseWriter, r *http.Request) {
 		fail("TTL must be at least 1m; use a duration like 30m, 24h, 7d, 30d, or 1y")
 		return
 	}
+	req := MintRequest{Project: project, Box: box, TTLSeconds: int64(ttl.Seconds())}
+	var tok string
+	var rec TokenRecord
+	if s.cfg.Bridge != nil {
+		tok, rec, err = s.cfg.Bridge.Mint(req) // the remote holds the control key
+	}
 	s.mu.Lock()
-	tok, rec, err := s.mintLocked(MintRequest{Project: project, Box: box, TTLSeconds: int64(ttl.Seconds())}, who(r))
+	if s.cfg.Bridge == nil {
+		tok, rec, err = s.mintLocked(req, who(r))
+	}
 	b := s.bundle // immutable snapshot used to authorize minting
 	s.mu.Unlock()
 	if err != nil {
