@@ -578,11 +578,15 @@ func TestDesktopZeroTrustCiphertextAndBundlePublish(t *testing.T) {
 	if err := profiles.WritePins(p.ID, pins); err != nil {
 		t.Fatal(err)
 	}
+	localBeforeTamper, _ := z.Server().Status()
 	tamperBundle.Store(true)
 	if err := z.Sync(context.Background()); err == nil {
 		t.Fatal("Sync accepted a remote bundle with a swapped node key and invalid signature")
 	}
 	tamperBundle.Store(false)
+	if localAfterTamper, _ := z.Server().Status(); localAfterTamper != localBeforeTamper {
+		t.Fatalf("local bundle version changed after invalid-signature response: %d → %d", localBeforeTamper, localAfterTamper)
+	}
 	if current, _ := remote.Status(); current != beforeTamper {
 		t.Fatalf("remote bundle changed after invalid-signature response: %d → %d", beforeTamper, current)
 	}
