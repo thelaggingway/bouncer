@@ -125,3 +125,8 @@ All 3 modes and cross-mode transitions must be verified end-to-end with **automa
    - Verify token mint, Extend TTL, and Revoke through `ZeroTrustClient`.
 4. **Profile Switching & Lifecycle:**
    - Switch `Mode 1 → Mode 2 → Mode 3 → Mode 1` repeatedly → confirm zero goroutine leaks (`-race`), zero port/socket leaks, and clean shutdown.
+5. **Real Linux & Omarchy E2E Deployment Matrix (via InstaBox):**
+   - Spin up disposable **Debian Linux (`agent-browser`)** and **Arch/Omarchy (`--template omarchy`)** VMs on InstaBox (using `instabox port publish` for live public HTTPS URLs where needed) to test real multi-host combinations end-to-end:
+     - **Linux / Omarchy standalone (Mode 1 Local):** Install/run Bouncer Desktop on Debian and Omarchy, verify OS Keychain / Secret Service fallback, embedded `gwcp` + `gwd`, and local sandbox `/init` → MITM swap.
+     - **Orb ↔ InstaBox (Mode 2 Remote Client & Mode 3 Remote Zero-Trust):** Run `gwcp` + `gwd` on one side (Amp Orb or InstaBox with published HTTPS port) and Bouncer Desktop client on the other (Debian or Omarchy InstaBox / Amp Orb), verifying live secret sealing/signing, bundle sync, CA auto-expansion, MITM injection, Extend TTL, and Revoke across real network boundaries.
+     - Tear down all temporary InstaBox test VMs cleanly once verified.
