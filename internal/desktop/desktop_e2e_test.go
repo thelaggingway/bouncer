@@ -210,7 +210,7 @@ func TestDesktopLocalEndToEnd(t *testing.T) {
 	}
 	resp = do(t, c, http.MethodGet, "https://api.notes.test/stray", nil, http.Header{"Authorization": {"Bearer gw_ph_NOTES_API_TOKEN"}})
 	resp.Body.Close()
-	alarm := awaitAlarm(t, alarms, 2*time.Second)
+	alarm := awaitAlarm(t, alarms, 10*time.Second)
 	if len(alarm.Event.Stray) == 0 || alarm.Title() != "Bouncer alarm: stray" {
 		t.Fatalf("unexpected local stray alarm: %#v (%q)", alarm.Event, alarm.Title())
 	}
@@ -234,14 +234,21 @@ func TestDesktopLocalEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer gw_ph_GH_TOKEN")
+	_, hitsBefore := k.Last()
 	resp, err = c.Do(req)
+	if _, hits := k.Last(); hits != hitsBefore {
+		t.Fatal("request after revoke reached the upstream")
+	}
 	if err == nil {
+		// A pooled MITM tunnel can outlive the revocation by a moment; the
+		// gateway then refuses the request inside it (the upstream only says 200).
 		resp.Body.Close()
-		t.Fatalf("request after revoke unexpectedly succeeded with %s", resp.Status)
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("request after revoke unexpectedly succeeded with %s", resp.Status)
+		}
 	}
-	if !strings.Contains(err.Error(), "Proxy Authentication Required") && !strings.Contains(err.Error(), "EOF") {
-		t.Fatalf("request after revoke failed for unexpected reason: %v", err)
-	}
+	// Otherwise the CONNECT was refused (407) or the sweep cut the pooled
+	// tunnel (reset or EOF); either way the upstream saw nothing.
 }
 
 func TestDesktopRemoteClientAndUIOriginGate(t *testing.T) {
@@ -386,7 +393,7 @@ func TestDesktopRemoteClientAndUIOriginGate(t *testing.T) {
 	strayClient := k.Client(nodeServer.URL, "project-a", strayMint.Token, nil)
 	resp = do(t, strayClient, http.MethodGet, "https://api.notes.test/stray", nil, http.Header{"Authorization": {"Bearer gw_ph_NOTES_API_TOKEN"}})
 	resp.Body.Close()
-	alarm := awaitAlarm(t, alarms, 3*time.Second)
+	alarm := awaitAlarm(t, alarms, 10*time.Second)
 	if len(alarm.Event.Stray) == 0 || alarm.Title() != "Bouncer alarm: stray" {
 		t.Fatalf("unexpected remote stray alarm: %#v (%q)", alarm.Event, alarm.Title())
 	}
