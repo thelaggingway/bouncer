@@ -195,7 +195,7 @@ go build -tags desktop,production ./cmd/bouncer-desktop                 # macOS 
 deploy/scripts/package-desktop.sh linux|macos|windows VERSION           # .deb/.AppImage/.tar.gz, universal .dmg, .exe in dist/
 ```
 
-Pushing a `desktop-v*` tag runs `.github/workflows/release-desktop.yml` and attaches the packages to a draft release. Packages are unsigned: macOS asks you to open the app with right-click > Open the first time, and Windows SmartScreen asks once. The AppImage uses the system's GTK and WebKitGTK 4.1. Set `BOUNCER_PROXY_ADDR` or `BOUNCER_REVERSE_ADDR` (or the headless `--proxy-addr` and `--reverse-addr` flags) when the default Local ports are taken.
+Pushing a `desktop-v*` tag runs `.github/workflows/release-desktop.yml` and attaches the Linux packages (`.deb`, `.AppImage`, `.tar.gz`) to a draft release. The AppImage uses the system's GTK and WebKitGTK 4.1. Set `BOUNCER_PROXY_ADDR` or `BOUNCER_REVERSE_ADDR` (or the headless `--proxy-addr` and `--reverse-addr` flags) when the default Local ports are taken.
 
 The window reaches each mode's web admin on a random loopback port. It is opened with a one-time session cookie, and the gate refuses other hosts (against DNS rebinding) and cross-origin writes. See [docs/desktop-app-plan.md](docs/desktop-app-plan.md) for the design.
 

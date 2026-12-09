@@ -1,9 +1,8 @@
 name: Release Bouncer Desktop
 
 # Builds unsigned Bouncer Desktop packages for Linux (.deb, .AppImage,
-# .tar.gz), macOS (universal .dmg) and Windows (.exe). A pushed tag like
-# desktop-v0.1.0 also attaches them to a GitHub release; a manual run only
-# uploads them as workflow artifacts.
+# .tar.gz). A pushed tag like desktop-v0.1.0 also attaches them to a GitHub
+# release; a manual run only uploads them as workflow artifacts.
 on:
   push:
     tags: ["desktop-v*"]
@@ -20,10 +19,6 @@ jobs:
         include:
           - os: linux
             runner: ubuntu-24.04
-          - os: macos
-            runner: macos-15
-          - os: windows
-            runner: ubuntu-24.04 # Wails on Windows is pure Go, so it cross-compiles
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
