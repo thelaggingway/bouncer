@@ -4,6 +4,8 @@
 
 If a sandbox, or the provider hosting it, is breached, the attacker gets placeholders and one token. You revoke that token, box or project in about a second, and you never have to rotate a key at the upstream provider.
 
+https://github.com/user-attachments/assets/cfba566f-e058-4dee-a5c7-5e3c39feb8fc
+
 ```
                  admin laptop
           gwctl (offline admin key: signs bundles, seals secrets)
