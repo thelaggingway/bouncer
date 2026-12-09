@@ -80,7 +80,7 @@ func (u *uiServer) gate(bearer string, next http.Handler) http.Handler {
 				http.Error(w, "bad session", http.StatusForbidden)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: u.key, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: u.key, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
 			q := r.URL.Query()
 			q.Del(sessionCookie)
 			http.Redirect(w, r, (&url.URL{Path: r.URL.Path, RawQuery: q.Encode()}).String(), http.StatusSeeOther)

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "bouncer-desktop",
+  "outputfilename": "bouncer-desktop",
+  "frontend:dir": "frontend",
+  "frontend:install": "",
+  "frontend:build": "",
+  "wailsjsdir": "",
+  "author": { "name": "Bouncer contributors" },
+  "info": {
+    "companyName": "Bouncer",
+    "productName": "Bouncer Desktop",
+    "productVersion": "0.1.0",
+    "comments": "Credential gateway for coding agents, containers and VMs"
+  }
+}

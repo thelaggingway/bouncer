@@ -120,6 +120,9 @@ What bouncer is not:
 
 ```
 cmd/gwd  cmd/gwcp  cmd/gwctl     the binaries
+cmd/bouncer-desktop  Bouncer Desktop: Wails window, tray, notifications (GUI with -tags desktop; headless otherwise)
+internal/desktop   Bouncer Desktop engine: profiles, Local / Remote Client / Zero-Trust modes, switching manager
+internal/keystore  OS keychain (go-keyring) with encrypted-file and in-memory fallbacks
 internal/gw        wire formats: bundle, revocations, tokens, sealing, placeholders, host matching
 internal/engine    per-request rules (shared by proxy and reverse mode), streaming scrubber
 internal/ca        name-constrained CA and leaf cache
@@ -166,6 +169,35 @@ All console pages use the same gate: loopback plus a `Tailscale-User-Login` in `
 Node enrollment stays in `gwctl` (`gwctl node add`), so node keys never come from a browser. `gwctl` keeps working alongside the web admin; both sign with the same admin key, and gwctl accepts bundles the web admin signed since its last run.
 
 **Tradeoff.** In this mode, whoever controls the `gwcp` host or its admin login controls the root of trust: they can point a secret at a host they own and have nodes send it there, or grant any secret to any project. They still can't read stored values from disk, since those stay sealed to the nodes. Use it only where the control plane is as trusted as your laptop: a single-owner host, reachable only over your private network, with no untrusted agents and password-gated sudo. Offline-key mode remains the default and is the right choice for maximum separation.
+
+## Bouncer Desktop
+
+Bouncer Desktop is a native app for Linux, macOS and Windows that runs or manages a gateway without systemd units or a terminal. Each profile runs in one of three modes, and you can switch between them from the window or the tray:
+
+| Mode | Gateway runs | Admin key lives | Use it for |
+|---|---|---|---|
+| Local | inside the app: proxy on `127.0.0.1:8443`, bootstrap on `127.0.0.1:8081` | this device's keychain | Agents, containers (`host.docker.internal`) and VMs on this machine, no server needed |
+| Remote Client | your server (`gwcp --admin-key` + `gwd`) | the server | A desktop window, tray Quick Mint, alarms and a kill switch for a server-managed gateway |
+| Remote Zero-Trust | your server (`gwcp` without `--admin-key` + `gwd`) | this device's keychain only | 24/7 cloud sandboxes where the server never holds the root key or a plaintext secret |
+
+In Zero-Trust mode the app serves the same web admin locally. It seals each new value to every pinned node key, signs the bundle with the local admin key, and pushes it with `PUT /v1/admin/bundle`; minting, extending and revoking go to the server's control key. The app pins node keys on first use (like `gwctl`) and refuses to seal or publish when the server's bundle shows a different key or an older version. Create the admin key in the onboarding form, or import one made with `gwctl admin keygen`, and start the server with the public half (`gwcp serve --admin-pub …`). The form also asks for the server's control public key so the app can create the first bundle.
+
+Private keys and admin tokens go in the OS keychain (macOS Keychain, Secret Service or KWallet, Windows Credential Manager). On a machine without one, set `BOUNCER_KEYSTORE_PASSPHRASE` to keep them in a scrypt-encrypted file instead. Profiles and other non-secret state live in your user config directory under `bouncer/`.
+
+The tray shows a health dot (green: nodes polling; amber: a node is not polling; red: an alarm in the last 10 minutes or the server is unreachable). Its menu holds **Quick Mint** (a 1-hour token for the profile's favorite folder, with the `/init` command copied to the clipboard), the **kill switch** (revoke every live token), and the profile switcher. Stray, leak and canary alarms raise native notifications. On macOS these items live in the **Bouncer** menu in the menu bar instead of a status-bar icon, because tray libraries conflict with the Wails window there. On Linux the tray needs a StatusNotifierItem host; GNOME needs the AppIndicator extension.
+
+Builds:
+
+```bash
+go build ./cmd/bouncer-desktop                                          # headless: runs the active profile, prints its URL
+go build -tags desktop,production,webkit2_41 ./cmd/bouncer-desktop      # Linux GUI (needs libwebkit2gtk-4.1-dev, libgtk-3-dev)
+go build -tags desktop,production ./cmd/bouncer-desktop                 # macOS (CGO_LDFLAGS="-framework UniformTypeIdentifiers") and Windows GUI
+deploy/scripts/package-desktop.sh linux|macos|windows VERSION           # .deb/.AppImage/.tar.gz, universal .dmg, .exe in dist/
+```
+
+Pushing a `desktop-v*` tag runs `.github/workflows/release-desktop.yml` and attaches the packages to a draft release. Packages are unsigned: macOS asks you to open the app with right-click > Open the first time, and Windows SmartScreen asks once. The AppImage uses the system's GTK and WebKitGTK 4.1. Set `BOUNCER_PROXY_ADDR` or `BOUNCER_REVERSE_ADDR` (or the headless `--proxy-addr` and `--reverse-addr` flags) when the default Local ports are taken.
+
+The window reaches each mode's web admin on a random loopback port. It is opened with a one-time session cookie, and the gate refuses other hosts (against DNS rebinding) and cross-origin writes. See [docs/desktop-app-plan.md](docs/desktop-app-plan.md) for the design.
 
 ## Production deployment
 

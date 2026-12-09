@@ -130,3 +130,19 @@ All 3 modes and cross-mode transitions must be verified end-to-end with **automa
      - **Linux / Omarchy standalone (Mode 1 Local):** Install/run Bouncer Desktop on Debian and Omarchy, verify OS Keychain / Secret Service fallback, embedded `gwcp` + `gwd`, and local sandbox `/init` → MITM swap.
      - **Orb ↔ InstaBox (Mode 2 Remote Client & Mode 3 Remote Zero-Trust):** Run `gwcp` + `gwd` on one side (Amp Orb or InstaBox with published HTTPS port) and Bouncer Desktop client on the other (Debian or Omarchy InstaBox / Amp Orb), verifying live secret sealing/signing, bundle sync, CA auto-expansion, MITM injection, Extend TTL, and Revoke across real network boundaries.
      - Tear down all temporary InstaBox test VMs cleanly once verified.
+
+---
+
+## 7. Implementation Status
+
+Implemented on `feat/bouncer-desktop`:
+
+- Phase 1: `internal/keystore` and `internal/desktop` (profiles and pins, Local, Remote Client, Zero-Trust bridge, Manager with switching, Quick Mint and kill switch). `internal/cp` gained a `Bridge` interface so its web admin can sign locally and delegate publishing and token actions to a remote control plane; `gwd.Run` now waits for its goroutines and `gwd.Node.Close` cuts open tunnels, so profiles switch without leaks.
+- Phase 2: `cmd/bouncer-desktop` with Wails v2 behind the `desktop` build tag. Without the tag it builds a headless runner, so `go test -race ./...` needs no GTK or WebKit.
+- Phase 3: `deploy/scripts/package-desktop.sh` and `.github/workflows/release-desktop.yml` (Linux `.deb`/`.AppImage`/`.tar.gz`, macOS universal `.dmg`, Windows `.exe`); a `desktop-gui` CI job keeps the tagged code compiling.
+
+Differences from the plan:
+
+- macOS has no status-bar tray icon. The tray library replaces the `NSApplication` delegate Wails depends on, so the same actions live in a **Bouncer** menu in the menu bar, and the window title shows health.
+- The AppImage contains the binary only and uses the system's GTK and WebKitGTK 4.1. Packages are unsigned.
+- The optional Phase 3 "Expose to Cloud" helper is not built.

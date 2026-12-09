@@ -17,6 +17,21 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
 
+  # The desktop GUI builds only with -tags desktop (WebKitGTK on Linux), so
+  # the job above stays pure Go; this one keeps the tagged code compiling.
+  desktop-gui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - run: go vet -tags desktop,production,webkit2_41 ./cmd/bouncer-desktop
+      - run: go build -tags desktop,production,webkit2_41 -o /dev/null ./cmd/bouncer-desktop
+      - run: GOOS=windows go vet -tags desktop,production ./cmd/bouncer-desktop
+
   phase1-python:
     runs-on: ubuntu-latest
     steps:
