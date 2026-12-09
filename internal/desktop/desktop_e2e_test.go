@@ -146,6 +146,9 @@ func TestDesktopLocalEndToEnd(t *testing.T) {
 		if _, err := bundle.SetSecret(b, "GH_TOKEN", testkit.GHToken, bundle.Policy{Hosts: []string{"api.github.com"}}, false, time.Now()); err != nil {
 			return err
 		}
+		if _, err := bundle.SetSecret(b, "NOTES_API_TOKEN", testkit.NotesToken, bundle.Policy{Hosts: []string{"api.notes.test"}}, false, time.Now()); err != nil {
+			return err
+		}
 		if err := bundle.AddProject(b, "project-a", ""); err != nil {
 			return err
 		}
@@ -193,7 +196,7 @@ func TestDesktopLocalEndToEnd(t *testing.T) {
 	if seen == nil || seen.Header.Get("Authorization") != "Bearer "+testkit.GHToken {
 		t.Fatalf("upstream did not receive substituted value: %#v", seen)
 	}
-	resp = do(t, c, http.MethodGet, "https://api.github.com/stray", nil, http.Header{"Authorization": {"Bearer gw_ph_UNKNOWN"}})
+	resp = do(t, c, http.MethodGet, "https://api.notes.test/stray", nil, http.Header{"Authorization": {"Bearer gw_ph_NOTES_API_TOKEN"}})
 	resp.Body.Close()
 	alarm := awaitAlarm(t, alarms, 2*time.Second)
 	if len(alarm.Event.Stray) == 0 || alarm.Title() != "Bouncer alarm: stray" {
@@ -257,6 +260,7 @@ func TestDesktopRemoteClientAndUIOriginGate(t *testing.T) {
 	if err := profiles.Save(p); err != nil {
 		t.Fatal(err)
 	}
+	opts.PollInterval = 5 * time.Second
 	r, err := desktop.StartRemote(p, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -330,7 +334,16 @@ func TestDesktopRemoteClientAndUIOriginGate(t *testing.T) {
 	if err := r.Revoke(context.Background(), cp.RevokeRequest{Kind: "token", Value: minted.Record.ID}, true); err != nil {
 		t.Fatal(err)
 	}
-	strayMint, err := r.Mint(context.Background(), "project-a", "stray-box", 10*time.Minute)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	opts.PollInterval = 20 * time.Millisecond
+	alarmRemote, err := desktop.StartRemote(p, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { alarmRemote.Close() })
+	strayMint, err := alarmRemote.Mint(context.Background(), "project-a", "stray-box", 10*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +371,7 @@ func TestDesktopRemoteClientAndUIOriginGate(t *testing.T) {
 		t.Fatal("remote gwd did not fetch its signed bundle")
 	}
 	strayClient := k.Client(nodeServer.URL, "project-a", strayMint.Token, nil)
-	resp = do(t, strayClient, http.MethodGet, "https://api.github.com/stray", nil, http.Header{"Authorization": {"Bearer gw_ph_UNKNOWN"}})
+	resp = do(t, strayClient, http.MethodGet, "https://api.notes.test/stray", nil, http.Header{"Authorization": {"Bearer gw_ph_NOTES_API_TOKEN"}})
 	resp.Body.Close()
 	alarm := awaitAlarm(t, alarms, 3*time.Second)
 	if len(alarm.Event.Stray) == 0 || alarm.Title() != "Bouncer alarm: stray" {
