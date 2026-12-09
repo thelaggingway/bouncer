@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -723,7 +724,9 @@ func (s *Server) statusLocked() (version int64, nodes []NodeStatus) {
 func (s *Server) getStatus(w http.ResponseWriter, _ *http.Request) {
 	v, nodes := s.Status()
 	s.mu.Lock()
-	rev := s.st.Rev
+	rev := s.st.Rev // Revoke and ExtendToken edit these maps and slices in place
+	rev.Tokens, rev.Extensions = maps.Clone(rev.Tokens), maps.Clone(rev.Extensions)
+	rev.Projects, rev.Boxes, rev.Secrets = slices.Clone(rev.Projects), slices.Clone(rev.Boxes), slices.Clone(rev.Secrets)
 	s.mu.Unlock()
 	writeJSON(w, map[string]any{"bundle_version": v, "nodes": nodes, "revocations": rev})
 }

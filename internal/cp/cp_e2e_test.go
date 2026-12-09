@@ -326,3 +326,39 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	}
 	t.Fatalf("timed out waiting: %s", what)
 }
+
+// TestStatusDuringRevoke: /v1/admin/status, which Bouncer Desktop polls,
+// must not read the revocation maps while a revoke edits them (go test -race).
+func TestStatusDuringRevoke(t *testing.T) {
+	k := testkit.New(t)
+	srv, err := cp.Open(cp.Config{DataDir: t.TempDir(), AdminKey: k.Admin.Public().(ed25519.PublicKey), ControlKey: k.Control, AdminToken: adminToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.PutBundle(k.Sign(k.Bundle(1))); err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 200 {
+			srv.Revoke(cp.RevokeRequest{Kind: "token", Value: "t_" + strings.Repeat("a", i%7+1)}, i%2 == 0)
+			srv.Revoke(cp.RevokeRequest{Kind: "project", Value: testkit.ProjectMain}, i%2 == 0)
+		}
+	}()
+	for {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		r := httptest.NewRequest("GET", "/v1/admin/status", nil)
+		r.Header.Set("Authorization", "Bearer "+adminToken)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status %d", w.Code)
+		}
+	}
+}
