@@ -74,6 +74,17 @@ func awaitAlarm(t *testing.T, alarms <-chan desktop.Alarm, timeout time.Duration
 	}
 }
 
+func awaitInitialPoll(t *testing.T, status func() desktop.Status) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for status().CheckedAt.IsZero() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if status().CheckedAt.IsZero() {
+		t.Fatal("poller did not complete its initial baseline poll")
+	}
+}
+
 func postAdminForm(t *testing.T, client *http.Client, target, origin string, form url.Values) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
@@ -142,6 +153,7 @@ func TestDesktopLocalEndToEnd(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	awaitInitialPoll(t, l.Status)
 	if err := l.Edit(func(b *gw.Bundle) error {
 		if _, err := bundle.SetSecret(b, "GH_TOKEN", testkit.GHToken, bundle.Policy{Hosts: []string{"api.github.com"}}, false, time.Now()); err != nil {
 			return err
@@ -343,6 +355,7 @@ func TestDesktopRemoteClientAndUIOriginGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { alarmRemote.Close() })
+	awaitInitialPoll(t, alarmRemote.Status)
 	strayMint, err := alarmRemote.Mint(context.Background(), "project-a", "stray-box", 10*time.Minute)
 	if err != nil {
 		t.Fatal(err)
