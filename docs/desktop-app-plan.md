@@ -141,6 +141,13 @@ Implemented on `feat/bouncer-desktop`:
 - Phase 2: `cmd/bouncer-desktop` with Wails v2 behind the `desktop` build tag. Without the tag it builds a headless runner, so `go test -race ./...` needs no GTK or WebKit.
 - Phase 3: `deploy/scripts/package-desktop.sh` and `.github/workflows/release-desktop.yml` (Linux `.deb`/`.AppImage`/`.tar.gz`, macOS universal `.dmg`, Windows `.exe`); a `desktop-gui` CI job keeps the tagged code compiling.
 
+Verification:
+
+- `internal/desktop/desktop_e2e_test.go` covers §6 items 1 to 4 in process with real `cp.Server` and `gwd.Node` instances, under `go test -race`.
+- `deploy/scripts/desktop-smoke.sh` ran Local mode against real hosts (httpbin.org, postman-echo.com) on disposable InstaBox Debian 13 and Omarchy VMs: 14/14 checks on each.
+- Cross-host Zero-Trust: ciphertext-only `gwcp` and `gwd` on a Debian VM behind a public HTTPS port, the desktop engine on another machine. Remote `/admin/secrets` was 404; bundles were signed and sealed on the client; the server's disk held no plaintext and no admin key; `gwd` widened its CA and swapped the secret live; a tampered pin refused the edit; extend and revoke took effect at the node. The VMs were deleted afterwards.
+- GUI: the Linux build was driven under Xvfb (onboarding, profile creation, embedded web admin), and the universal macOS `.dmg` was launched on macOS.
+
 Differences from the plan:
 
 - macOS has no status-bar tray icon. The tray library replaces the `NSApplication` delegate Wails depends on, so the same actions live in a **Bouncer** menu in the menu bar, and the window title shows health.
