@@ -2,7 +2,6 @@ package cp
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"embed"
 	"fmt"
 	"html/template"
@@ -215,7 +214,7 @@ func (s *Server) foldersPage(w http.ResponseWriter, r *http.Request) {
 			for _, sec := range b.Secrets {
 				data.Names = append(data.Names, sec.Name)
 			}
-			pub := s.cfg.ControlKey.Public().(ed25519.PublicKey)
+			pub := s.controlPub()
 			for _, key := range b.ControlKeys {
 				if pub.Equal(key.PublicKey) && key.Allows(data.Folder.Name) {
 					data.MaxTTL = time.Duration(key.MaxTTL) * time.Second
